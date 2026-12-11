@@ -9,7 +9,7 @@ packer {
     vmware     = { source = "github.com/hashicorp/vmware", version = ">= 1.1.0" }
     virtualbox = { source = "github.com/hashicorp/virtualbox", version = ">= 1.1.1" }
     qemu       = { source = "github.com/hashicorp/qemu", version = ">= 1.1.0" }
-    ansible    = { source = "github.com/hashicorp/ansible", version = ">= 1.1.1" }
+    ansible    = { source = "github.com/hashicorp/ansible", version = ">= 1.1.6" }
     vagrant    = { source = "github.com/hashicorp/vagrant", version = ">= 1.1.4" }
   }
 }
@@ -109,7 +109,6 @@ source "qemu" "rocky9" {
 }
 
 build {
-  name    = "rocky9"
   sources = ["source.vmware-iso.rocky9", "source.virtualbox-iso.rocky9", "source.qemu.rocky9"]
 
   provisioner "shell" {
@@ -143,13 +142,15 @@ build {
     environment_vars = ["OLYMPUS_ANSIBLE_REQUIREMENTS=/tmp/olympus-requirements.yml"]
   }
 
-  provisioner "ansible" {
-    playbook_file    = "${local.repo_root}/ansible/playbooks/bake.yml"
-    galaxy_file      = "${local.repo_root}/ansible/requirements.yml"
-    user             = "vagrant"
-    use_proxy        = false
-    extra_arguments  = ["--extra-vars", "{\"olympus_bake_roles\": [\"common\"]}"]
-    ansible_env_vars = ["ANSIBLE_CONFIG=${local.repo_root}/ansible/ansible.cfg", "ANSIBLE_HOST_KEY_CHECKING=False"]
+  # The slow, stable layer, from the same roles deploy uses. ansible-local runs Ansible inside the
+  # guest (the venv baked above), so any host OS can build boxes — no Ansible on the build host.
+  provisioner "ansible-local" {
+    command                 = "/opt/olympus/ansible/bin/ansible-playbook"
+    playbook_dir            = "${local.repo_root}/ansible"
+    playbook_file           = "${local.repo_root}/ansible/playbooks/bake.yml"
+    group_vars              = "${local.repo_root}/ansible/playbooks/group_vars"
+    extra_arguments         = ["--extra-vars", "olympus_bake_roles=common"]
+    clean_staging_directory = true
   }
 
   provisioner "shell" {

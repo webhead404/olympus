@@ -85,10 +85,9 @@ def cmd_prereqs(args) -> int:
         print("  ( ) QEMU — optional FOSS: brew install qemu && vagrant plugin install vagrant-qemu "
               + ("(installed)" if "vagrant-qemu" in plugins else ""))
 
-    print("Build (only if you build boxes yourself; Linux build host for Linux boxes):")
+    print("Build (only if you build boxes yourself):")
     print(f"  [{'x' if which('packer') else ' '}] packer >= 1.10  (https://developer.hashicorp.com/packer/install)")
-    print(f"  [{'x' if which('ansible-playbook') else ' '}] ansible-playbook  (build host only: pipx install ansible-core)")
-    print("No Ansible, WSL or Docker is needed on the host to deploy.")
+    print("No Ansible, WSL or Docker is needed on the host to build or deploy: Ansible runs inside the guests.")
     return 0 if ok else 1
 
 
@@ -98,9 +97,6 @@ def cmd_build(args) -> int:
     packer_dir, extra = BOXES[args.box]
     source_type, box_provider, label = PROVIDERS[args.provider]
     arch = args.arch or ("aarch64" if host_arch() == "arm64" else "x86_64")
-    if args.box != "windows11" and not which("ansible-playbook"):
-        raise OlympusError("Linux boxes bake with Ansible on the build host; build on Linux/CI "
-                           "(see packer/README.md) or install ansible-core there.")
     cwd = PACKER / packer_dir
     flavor_name = "olympus-" + ("elastomic" if args.box == "elastomic" else
                                 "ubuntu" if args.box == "ubuntu" else args.box)

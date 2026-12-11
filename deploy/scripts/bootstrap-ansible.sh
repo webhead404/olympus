@@ -32,6 +32,10 @@ if [ ! -x "${VENV}/bin/ansible-playbook" ]; then
   "${VENV}/bin/pip" install -q "${ANSIBLE_CORE_SPEC}"
 fi
 
+# passlib backs the password_hash filter (decoy accounts). Check separately so boxes baked
+# before it was added get it too.
+"${VENV}/bin/python" -c 'import passlib' 2>/dev/null || "${VENV}/bin/pip" install -q passlib
+
 if [ -f "${REQS}" ]; then
   want="$(sha256sum "${REQS}" | cut -d' ' -f1)"
   have_sum="$(cat "${STAMP}" 2>/dev/null || true)"

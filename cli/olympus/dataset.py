@@ -95,7 +95,7 @@ def capture(es: Elastic, query: dict, out: Path, page: int = 5000) -> int:
     pit = es.call("POST", "/logs-*/_pit?keep_alive=2m")["id"]
     count, after = 0, None
     try:
-        with out.open("w", encoding="utf-8") as fh:
+        with out.open("w", encoding="utf-8", newline="\n") as fh:
             while True:
                 body = {"size": page, "query": query, "pit": {"id": pit, "keep_alive": "2m"},
                         "sort": [{"@timestamp": "asc"}, {"_shard_doc": "asc"}]}
@@ -186,8 +186,10 @@ def metadata(title: str, techniques: list[str], platform: str, scenario: str, to
 
 
 def write_bundle(root: Path, meta: dict, execution: dict) -> None:
-    (root / "metadata.yaml").write_text(_yaml(meta) + "\n", encoding="utf-8")
-    (root / "execution.json").write_text(json.dumps(execution, indent=2) + "\n", encoding="utf-8")
+    with (root / "metadata.yaml").open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(_yaml(meta) + "\n")
+    with (root / "execution.json").open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(execution, indent=2) + "\n")
 
 
 # ---- runners -----------------------------------------------------------------------------------

@@ -16,7 +16,7 @@ autoinstall:
   ssh:
     install-server: true
     allow-pw: true
-  packages: [curl, ca-certificates]
+  packages: [curl, ca-certificates, rsync]
   updates: security
   late-commands:
     - echo 'vagrant ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/vagrant

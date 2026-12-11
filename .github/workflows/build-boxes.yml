@@ -36,7 +36,6 @@ jobs:
         with: {version: "1.16.3"}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install "ansible-core>=2.18,<2.20"
       - name: build
         working-directory: packer/${{ matrix.box.dir }}
         run: |

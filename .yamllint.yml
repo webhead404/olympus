@@ -2,6 +2,7 @@
 extends: default
 ignore: |
   legacy/
+  datasets/out/
   .github/ISSUE_TEMPLATE/
   detect/elastic-container/docker-compose.yml
 rules:

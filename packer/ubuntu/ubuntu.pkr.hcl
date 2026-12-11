@@ -11,7 +11,7 @@ packer {
     vmware     = { source = "github.com/hashicorp/vmware", version = ">= 1.1.0" }
     virtualbox = { source = "github.com/hashicorp/virtualbox", version = ">= 1.1.1" }
     qemu       = { source = "github.com/hashicorp/qemu", version = ">= 1.1.0" }
-    ansible    = { source = "github.com/hashicorp/ansible", version = ">= 1.1.1" }
+    ansible    = { source = "github.com/hashicorp/ansible", version = ">= 1.1.6" }
     vagrant    = { source = "github.com/hashicorp/vagrant", version = ">= 1.1.4" }
   }
 }
@@ -37,7 +37,7 @@ locals {
     "initrd /casper/initrd<enter><wait>",
     "boot<enter>"
   ]
-  bake_roles = var.flavor == "elastomic" ? "[\"common\",\"docker\"]" : "[\"common\"]"
+  bake_roles = var.flavor == "elastomic" ? "common,docker" : "common"
 }
 
 source "vmware-iso" "ubuntu" {
@@ -113,7 +113,6 @@ source "qemu" "ubuntu" {
 }
 
 build {
-  name    = "ubuntu"
   sources = ["source.vmware-iso.ubuntu", "source.virtualbox-iso.ubuntu", "source.qemu.ubuntu"]
 
   provisioner "shell" {
@@ -135,14 +134,15 @@ build {
     environment_vars = ["OLYMPUS_ANSIBLE_REQUIREMENTS=/tmp/olympus-requirements.yml"]
   }
 
-  # The slow, stable layer, from the same roles deploy uses (Ansible runs on the build host).
-  provisioner "ansible" {
-    playbook_file    = "${local.repo_root}/ansible/playbooks/bake.yml"
-    galaxy_file      = "${local.repo_root}/ansible/requirements.yml"
-    user             = "vagrant"
-    use_proxy        = false
-    extra_arguments  = ["--extra-vars", "{\"olympus_bake_roles\": ${local.bake_roles}}"]
-    ansible_env_vars = ["ANSIBLE_CONFIG=${local.repo_root}/ansible/ansible.cfg", "ANSIBLE_HOST_KEY_CHECKING=False"]
+  # The slow, stable layer, from the same roles deploy uses. ansible-local runs Ansible inside the
+  # guest (the venv baked above), so any host OS can build boxes — no Ansible on the build host.
+  provisioner "ansible-local" {
+    command                 = "/opt/olympus/ansible/bin/ansible-playbook"
+    playbook_dir            = "${local.repo_root}/ansible"
+    playbook_file           = "${local.repo_root}/ansible/playbooks/bake.yml"
+    group_vars              = "${local.repo_root}/ansible/playbooks/group_vars"
+    extra_arguments         = ["--extra-vars", "olympus_bake_roles=${local.bake_roles}"]
+    clean_staging_directory = true
   }
 
   # elastomic only: pre-pull the pinned Elastic images (the heaviest, slowest part of first boot).

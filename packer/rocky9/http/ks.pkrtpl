@@ -24,6 +24,7 @@ openssh-server
 sudo
 curl
 tar
+rsync
 bzip2
 -iwl*firmware
 %end

@@ -1,7 +1,7 @@
 ---
-# Build-time play, run by Packer's ansible provisioner on the build host (never on a lab host).
+# Build-time play, run inside the guest by Packer's ansible-local provisioner.
 # Bakes only the slow, stable layer; secrets and enrollment never happen here.
-#   olympus_bake_roles: roles to bake, e.g. [common] or [common, docker]
+#   olympus_bake_roles: roles to bake, a list or a comma-separated string ("common,docker")
 - name: Olympus | bake base image
   hosts: all
   become: true
@@ -12,6 +12,6 @@
     - name: Bake role
       ansible.builtin.include_role:
         name: "{{ olympus_role }}"
-      loop: "{{ olympus_bake_roles }}"
+      loop: "{{ olympus_bake_roles.split(',') if olympus_bake_roles is string else olympus_bake_roles }}"
       loop_control:
         loop_var: olympus_role

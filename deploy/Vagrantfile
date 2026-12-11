@@ -74,8 +74,13 @@ end
 
 def configure_linux(node, name, vm)
   node.vm.synced_folder '.', '/vagrant', disabled: true
-  # libvirt/qemu override this with rsync (same guest path, so theirs wins).
-  node.vm.synced_folder '..', '/olympus', mount_options: ['ro']
+  # VMware uses its shared-folder driver; every other provider rsyncs the repo into the guest
+  # (VirtualBox guest additions can lag new distro kernels; run `vagrant rsync` after edits).
+  if PROVIDER == 'vmware_desktop'
+    node.vm.synced_folder '..', '/olympus', mount_options: ['ro']
+  else
+    node.vm.synced_folder '..', '/olympus', type: 'rsync', rsync__exclude: Olympus::RSYNC_EXCLUDES
+  end
 
   node.vm.provision 'bootstrap-ansible', type: 'shell', path: 'scripts/bootstrap-ansible.sh',
                                          env: { 'OLYMPUS_ANSIBLE_VENV' => Olympus::ANSIBLE_VENV }
@@ -130,7 +135,10 @@ Vagrant.configure('2') do |config|
     config.vm.define name, primary: vm['primary'] || false, autostart: true do |node|
       node.vm.box = vm['box']
       node.vm.box_version = CFG.dig('boxes', 'version')
-      node.vm.box_architecture = CFG.dig('boxes', 'architecture') if node.vm.respond_to?(:box_architecture=)
+      if node.vm.respond_to?(:box_architecture=)
+        arch = CFG.dig('boxes', 'architecture').to_s
+        node.vm.box_architecture = arch == 'auto' ? :auto : arch # Vagrant wants the symbol :auto
+      end
       node.vm.box_url = vm['box_url'] if vm['box_url']
       node.vm.hostname = vm['hostname']
       node.vm.network :private_network, ip: vm['ip']

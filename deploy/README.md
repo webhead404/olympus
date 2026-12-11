@@ -43,7 +43,8 @@ elastomic's enrollment share at `http://<elastomic>:8088/`, which serves only `c
 
 * **VMware:** needs `vagrant plugin install vagrant-vmware-desktop` and the
   [Vagrant VMware Utility](https://developer.hashicorp.com/vagrant/install/vmware).
-* **libvirt / QEMU:** the repo is synced with rsync. Run `vagrant rsync` after you edit roles.
+* **VirtualBox / libvirt / QEMU:** the repo is synced into the guest with rsync (Vagrant ships it on
+  Windows). Run `vagrant rsync` after you edit roles.
   `vagrant-qemu` doesn't configure private networks, so `providers/qemu.rb` attaches a shared
   multicast NIC with a fixed MAC to each VM, and `scripts/qemu-lab-nic.sh` assigns it the VM's
   `ip`. This applies to Linux guests only, since there is no QEMU Windows box.

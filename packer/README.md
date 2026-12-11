@@ -33,8 +33,12 @@ vagrant box add --name olympus/rocky9 --provider vmware_desktop --architecture a
 
 `./olympus build rocky9 --provider vmware` runs the same steps for you.
 
-* **Linux boxes** bake with the Packer `ansible` provisioner, so build them on a Linux host (or CI)
-  that has `ansible-core` 2.18 or later installed. Lab hosts never need Ansible.
+* **Ansible never runs on the build host.** Linux boxes bake with the `ansible-local` provisioner:
+  Packer uploads `ansible/` into the VM and runs it from the venv that `bootstrap-ansible.sh`
+  creates there, so any host OS (including Windows) can build. Lab hosts never need Ansible either.
+* **VirtualBox guest additions:** if the guest kernel is newer than your VirtualBox's module source,
+  the additions fail to build. The build warns and continues; deploys sync the repo with rsync, so
+  shared folders are not needed.
 * **arm64:** pass `-var arch=aarch64`. QEMU on macOS needs `-var qemu_accelerator=hvf` and
   `-var qemu_efi_aarch64=/opt/homebrew/share/qemu/edk2-aarch64-code.fd`.
 * **ISOs and checksums:** Ubuntu and Rocky verify against the vendors' published `SHA256SUMS` and

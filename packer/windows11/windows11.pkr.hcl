@@ -93,7 +93,6 @@ source "virtualbox-iso" "windows11" {
 }
 
 build {
-  name    = "windows11"
   sources = ["source.vmware-iso.windows11", "source.virtualbox-iso.windows11"]
 
   provisioner "powershell" {

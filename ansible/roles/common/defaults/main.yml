@@ -1,7 +1,7 @@
 ---
 common_packages_all: [curl, jq, git, vim, tmux, unzip, tar, rsync, chrony, openssl]
 common_packages_family:
-  Debian: [ca-certificates, gnupg, python3-venv, ufw, auditd]
+  Debian: [ca-certificates, gnupg, python3-venv, python3-debian, ufw, auditd]  # python3-debian: deb822_repository
   RedHat: [ca-certificates, gnupg2, python3-pip, firewalld, audit, policycoreutils-python-utils]
 # Trust the whole lab network on the host firewall (victims must be reachable to be attacked;
 # the detection node must accept agents). Everything else keeps the distro default.
