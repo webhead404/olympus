@@ -18,6 +18,13 @@ These guidelines will also help you post meaningful issues that will be more eas
   - [What goes into a Pull Request](#what-goes-into-a-pull-request)
 - [Submitting a Pull Request](#submitting-a-pull-request)
   - [What to expect from a code review](#what-to-expect-from-a-code-review)
+- [Extending Olympus](#extending-olympus)
+  - [Add a tool (Linux role)](#add-a-tool-linux-role)
+  - [Add a tool (Windows module)](#add-a-tool-windows-module)
+  - [Add a scenario](#add-a-scenario)
+  - [Add detection content](#add-detection-content)
+  - [Bump a version](#bump-a-version)
+  - [Checks to run before a PR](#checks-to-run-before-a-pr)
 
 ## Effective issue creation in Thremulation Station
 
@@ -93,3 +100,58 @@ Then sit back and wait. We will probably have a discussion in the pull request a
 After a pull is submitted, it needs to get to reviewed. If you have commit permissions on the Thremulation Station repo you will probably perform these steps while submitting your Pull Request. If not, a member of the project team will do them for you, though you can help by suggesting a reviewer for your changes if you've interacted with someone while working on the issue.
 
 Most likely, we will want to have a conversation in the pull request. We want to encourage contributions, but we also want to keep in mind how changes may affect other users. Please understand that even if a change is working in your environment, it still may not be a good fit for all users of the project.
+
+## Extending Olympus
+
+Olympus is built so that each common change touches one place.
+
+### Add a tool (Linux role)
+
+1. Scaffold the role: `ansible-galaxy role init --offline ansible/roles/<name>`. Delete the parts
+   you don't need, and keep `defaults/`, `tasks/` and `meta/`.
+2. Derive defaults from the shared `olympus` dict (for example `"{{ olympus.versions.<tool> }}"`),
+   and add any new version or URL to `deploy/config.yml` (`versions:` / `sources:`) and to
+   `ansible/playbooks/group_vars/all.yml`. Never hardcode an IP, version or credential.
+3. Make every task idempotent, use FQCN module names, and give each task a `Role | what it does`
+   name. If the role needs a secret, add it to `Olympus.secrets` in `deploy/lib/olympus_config.rb`
+   and map it in `SECRETS_BY_ROLE` in the Vagrantfile.
+4. Add the role name to `LINUX_ROLES` in `deploy/lib/olympus_config.rb`, then list it on a VM's
+   `roles:` in `config.yml`, or in a scenario's `roles_enabled`.
+5. Try it with `./olympus provision <vm> --tags <name>`. Each role's tasks are tagged with its
+   name, so you can run it on its own.
+
+### Add a tool (Windows module)
+
+See [windows/README.md](windows/README.md). Write an idempotent `windows/modules/<name>.ps1` that
+reads `$env:OLYMPUS_*` and throws on failure. Register it in `WINDOWS_MODULES`, and list it under
+the VM's `modules:`.
+
+### Add a scenario
+
+Create `scenarios/<name>.yml`. The schema is in [scenarios/README.md](scenarios/README.md). Scenarios
+only choose hosts, roles and variables; they never need Packer, Vagrant or role changes. Check that
+the scenario resolves with `./olympus scenario show <name>`.
+
+### Add detection content
+
+Put Kibana NDJSON rule exports in `detect/rules/`. Files at the top level load in every lab.
+Files in a subfolder load only when a scenario lists them in `vars.detection_rule_files`.
+
+### Bump a version
+
+Change the version in `deploy/config.yml` (`versions:`). For the Elastic stack, also update
+`elastic_version` in `packer/common/olympus.pkrvars.hcl` so the elastomic box's pre-pulled images
+match. If you change the vendored elastic-container, follow
+[detect/elastic-container/OLYMPUS-CHANGES.md](detect/elastic-container/OLYMPUS-CHANGES.md).
+
+### Checks to run before a PR
+
+These are the same checks CI runs in `.github/workflows/lint.yml`:
+
+```sh
+yamllint -c .yamllint.yml . && ansible-lint
+packer fmt -check -recursive packer
+shellcheck -x deploy/scripts/*.sh packer/common/scripts/linux/*.sh olympus
+python -m unittest discover -s cli/tests
+(cd deploy && for s in ../scenarios/*.yml; do OLYMPUS_SCENARIO=$(basename $s .yml) vagrant status >/dev/null; done)
+```

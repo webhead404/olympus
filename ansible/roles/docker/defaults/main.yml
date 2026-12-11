@@ -1,0 +1,4 @@
+---
+docker_packages: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+docker_users: [vagrant]
+docker_repo_base: https://download.docker.com/linux

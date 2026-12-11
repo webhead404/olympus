@@ -1,0 +1,26 @@
+---
+# Entry point for every Linux guest. Roles are selected per VM by `olympus_roles` (from
+# deploy/config.yml + scenario) and each role's tasks are tagged with the role name, so
+#   OLYMPUS_TAGS=atomic_red_team vagrant provision rocky9
+# re-runs just that tool.
+- name: Olympus | apply enabled roles
+  hosts: all
+  become: true
+  pre_tasks:
+    - name: Show what this VM will get
+      ansible.builtin.debug:
+        msg: >-
+          {{ olympus_vm }} -> {{ olympus_roles | join(', ') }}
+          (scenario: {{ (olympus.scenario | default({}, true)).name | default('none') }})
+      tags: [always]
+
+  tasks:
+    - name: Apply role
+      ansible.builtin.include_role:
+        name: "{{ olympus_role }}"
+        apply:
+          tags: ["{{ olympus_role }}"]
+      loop: "{{ olympus_roles }}"
+      loop_control:
+        loop_var: olympus_role
+      tags: [always]

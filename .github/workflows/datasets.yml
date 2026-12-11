@@ -1,0 +1,35 @@
+name: datasets
+
+# Regenerates reference datasets for a scenario. Needs a self-hosted runner with nested
+# virtualization and a provider installed (label `olympus-lab`); never runs on GitHub-hosted runners.
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "scenarios/<name>.yml"
+        default: baseline
+      caldera:
+        description: "Run the scenario's Caldera adversary instead of Atomic tests"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: [self-hosted, olympus-lab]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: bring up the scenario
+        run: ./olympus up --scenario "${{ inputs.scenario }}"
+      - name: generate
+        run: ./olympus dataset run --scenario "${{ inputs.scenario }}" ${{ inputs.caldera && '--caldera' || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: datasets-${{ inputs.scenario }}
+          path: datasets/out/
+      - name: tear down
+        if: always()
+        run: ./olympus destroy --force

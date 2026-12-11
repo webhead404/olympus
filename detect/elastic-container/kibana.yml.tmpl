@@ -1,0 +1,19 @@
+# Rendered to kibana.yml by elastic-container.sh at start; the key comes from .env (generated per deploy).
+xpack.encryptedSavedObjects.encryptionKey: "__KIBANA_ENCRYPTION_KEY__"
+xpack.security.encryptionKey: "__KIBANA_ENCRYPTION_KEY__"
+xpack.reporting.encryptionKey: "__KIBANA_ENCRYPTION_KEY__"
+server.host: "0.0.0.0"
+telemetry.optIn: false
+xpack.fleet.packages:
+  - name: fleet_server
+    version: latest
+  - name: system
+    version: latest
+xpack.fleet.agentPolicies:
+  - name: Fleet-Server-Policy
+    id: fleet-server-policy
+    namespace: default
+    package_policies:
+      - name: fleet_server-1
+        package:
+          name: fleet_server

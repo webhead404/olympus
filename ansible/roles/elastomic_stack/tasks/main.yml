@@ -1,0 +1,126 @@
+---
+- name: Elastomic | Elasticsearch needs a large mmap count
+  ansible.posix.sysctl:
+    name: vm.max_map_count
+    value: "262144"
+    sysctl_set: true
+    state: present
+
+- name: Elastomic | stack directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [/opt/olympus, "{{ ec_dir }}", "{{ ec_share_dir }}"]
+
+- name: Elastomic | copy vendored elastic-container
+  ansible.builtin.copy:
+    src: "{{ ec_source_dir }}/{{ item.name }}"
+    dest: "{{ ec_dir }}/{{ item.name }}"
+    remote_src: true
+    mode: "{{ item.mode }}"
+  loop:
+    - { name: docker-compose.yml, mode: "0644" }
+    - { name: kibana.yml.tmpl, mode: "0644" }
+    - { name: elastic-container.sh, mode: "0755" }
+
+- name: Elastomic | render .env
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ ec_dir }}/.env"
+    mode: "0600"
+  no_log: true
+
+- name: Elastomic | is Elasticsearch already serving?
+  ansible.builtin.uri:
+    url: "{{ ec_es_url }}"
+    user: elastic
+    password: "{{ ec_elastic_password }}"
+    force_basic_auth: true
+    validate_certs: false
+  register: ec_es_probe
+  failed_when: false
+  no_log: true
+
+- name: Elastomic | do stack containers exist?
+  ansible.builtin.command: docker ps -aq --filter name=^ecp-elasticsearch$
+  register: ec_containers
+  changed_when: false
+  when: ec_es_probe.status | default(-1) != 200
+
+- name: Elastomic | first start (pulls images, creates CA, loads prebuilt rules)
+  ansible.builtin.command: ./elastic-container.sh start
+  args:
+    chdir: "{{ ec_dir }}"
+  async: "{{ ec_start_timeout }}"
+  poll: 15
+  changed_when: true
+  when:
+    - ec_es_probe.status | default(-1) != 200
+    - ec_containers.stdout | default('') | length == 0
+
+- name: Elastomic | restart existing containers
+  ansible.builtin.command: docker compose up -d --no-deps
+  args:
+    chdir: "{{ ec_dir }}"
+  changed_when: true
+  when:
+    - ec_es_probe.status | default(-1) != 200
+    - ec_containers.stdout | default('') | length > 0
+
+- name: Elastomic | publish the lab CA
+  ansible.builtin.command: docker cp ecp-elasticsearch:/usr/share/elasticsearch/config/certs/ca/ca.crt {{ ec_ca }}
+  changed_when: false
+
+- name: Elastomic | CA readable by the share service
+  ansible.builtin.file:
+    path: "{{ ec_ca }}"
+    mode: "0644"
+
+- name: Elastomic | wait for Elasticsearch (TLS verified against the lab CA)
+  ansible.builtin.uri:
+    url: "{{ ec_es_url }}/_cluster/health"
+    user: elastic
+    password: "{{ ec_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ ec_ca }}"
+  register: ec_health
+  until: ec_health.status == 200 and ec_health.json.status in ['green', 'yellow']
+  retries: 60
+  delay: 10
+  no_log: true
+
+- name: Elastomic | wait for Kibana
+  ansible.builtin.uri:
+    url: "{{ ec_kibana_url }}/api/status"
+    user: elastic
+    password: "{{ ec_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ ec_ca }}"
+  register: ec_kbn
+  until: ec_kbn.status == 200 and ec_kbn.json.status.overall.level == 'available'
+  retries: 60
+  delay: 10
+  no_log: true
+
+- name: Elastomic | reconcile Fleet for the lab
+  ansible.builtin.include_tasks: fleet.yml
+
+- name: Elastomic | import detection content
+  ansible.builtin.include_tasks: rules.yml
+
+- name: Elastomic | share service unit
+  ansible.builtin.template:
+    src: olympus-share.service.j2
+    dest: /etc/systemd/system/olympus-share.service
+    mode: "0644"
+  notify: Restart olympus-share
+
+- name: Elastomic | share service running
+  ansible.builtin.systemd:
+    name: olympus-share
+    state: started
+    enabled: true
+    daemon_reload: true

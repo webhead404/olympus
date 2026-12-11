@@ -1,0 +1,6 @@
+---
+- name: Restart olympus-share
+  ansible.builtin.systemd:
+    name: olympus-share
+    state: restarted
+    daemon_reload: true

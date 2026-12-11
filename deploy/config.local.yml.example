@@ -1,0 +1,28 @@
+# Copy to config.local.yml (gitignored) to override config.yml on this machine only.
+
+# Force a provider instead of auto-detection:
+# provider:
+#   default: virtualbox
+
+# Zero-build quick start: use public boxes instead of building with Packer.
+# Linux roles are idempotent, so they simply install more at `vagrant up`.
+# vms:
+#   elastomic: { box: bento/ubuntu-24.04 }
+#   rocky9:    { box: bento/rockylinux-9 }
+#   ubuntu:    { box: bento/ubuntu-24.04 }
+#   redops:    { box: bento/ubuntu-24.04 }
+
+# Give the detection node more room on a big workstation:
+# vms:
+#   elastomic: { memory: 12288, cpus: 6 }
+# detect:
+#   container_mem_limit: 4294967296
+
+# Move the lab to another network (keep every VM IP inside it):
+# lab: { network_cidr: 10.66.0.0/24 }
+# vms:
+#   elastomic: { ip: 10.66.0.10 }
+#   windows11: { ip: 10.66.0.11 }
+#   rocky9:    { ip: 10.66.0.12 }
+#   ubuntu:    { ip: 10.66.0.13 }
+#   redops:    { ip: 10.66.0.20 }

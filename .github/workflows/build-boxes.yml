@@ -1,0 +1,76 @@
+name: build-boxes
+
+# Linux boxes build with QEMU/KVM on GitHub-hosted runners (KVM is available on ubuntu-24.04
+# runners). VMware/VirtualBox and Windows 11 builds need a self-hosted runner labeled
+# `olympus-builder` with the hypervisor installed and the Windows ISO in packer/_iso/.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload boxes as workflow artifacts"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux-qemu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        box:
+          - {dir: ubuntu, vars: "-var flavor=ubuntu", name: ubuntu}
+          - {dir: ubuntu, vars: "-var flavor=elastomic", name: elastomic}
+          - {dir: rocky9, vars: "", name: rocky9}
+    steps:
+      - uses: actions/checkout@v4
+      - name: enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf
+      - uses: hashicorp/setup-packer@main
+        with: {version: "1.16.3"}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install "ansible-core>=2.18,<2.20"
+      - name: build
+        working-directory: packer/${{ matrix.box.dir }}
+        run: |
+          packer init .
+          packer build -only='qemu.*' -var-file=../common/olympus.pkrvars.hcl ${{ matrix.box.vars }} .
+      - if: inputs.publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: libvirt-${{ matrix.box.name }}-x86_64
+          path: packer/_output/*.box
+          retention-days: 14
+          compression-level: 0
+
+  self-hosted:
+    runs-on: [self-hosted, olympus-builder]
+    if: ${{ vars.OLYMPUS_SELF_HOSTED == 'true' }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        provider: [vmware-iso, virtualbox-iso]
+        box: [windows11, rocky9, ubuntu]
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        working-directory: packer/${{ matrix.box }}
+        run: |
+          packer init .
+          packer build -force -only='${{ matrix.provider }}.*' -var-file=../common/olympus.pkrvars.hcl .
+      - if: inputs.publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.provider }}-${{ matrix.box }}
+          path: packer/_output/*.box
+          retention-days: 14
+          compression-level: 0

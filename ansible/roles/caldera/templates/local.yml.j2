@@ -1,0 +1,37 @@
+# {{ ansible_managed }} — secrets generated per deploy (deploy/.state/secrets.json)
+ability_refresh: 60
+api_key_blue: {{ olympus_secrets.caldera_api_key_blue }}
+api_key_red: {{ olympus_secrets.caldera_api_key_red }}
+app.contact.dns.domain: {{ olympus.lab.domain }}
+app.contact.dns.socket: 0.0.0.0:8853
+app.contact.html: /weather
+app.contact.http: http://{{ caldera_bind_ip }}:{{ caldera_port }}
+app.contact.tcp: 0.0.0.0:7010
+app.contact.udp: 0.0.0.0:7011
+app.contact.websocket: 0.0.0.0:7012
+objects.planners.default: atomic
+crypt_salt: {{ olympus_secrets.caldera_crypt_salt }}
+encryption_key: {{ olympus_secrets.caldera_encryption_key }}
+exfil_dir: /tmp/caldera
+reachable_host_traits:
+  - remote.host.fqdn
+  - remote.host.ip
+host: 0.0.0.0
+port: {{ caldera_port }}
+plugins:
+{% for p in caldera_plugins %}
+  - {{ p }}
+{% endfor %}
+reports_dir: /tmp
+auth.login.handler.module: default
+requirements:
+  python:
+    attr: version
+    module: sys
+    type: python_module
+    version: 3.9.0
+users:
+  red:
+    red: {{ olympus_secrets.caldera_admin_password }}
+  blue:
+    blue: {{ olympus_secrets.caldera_admin_password }}

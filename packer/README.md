@@ -1,43 +1,67 @@
-# Packer Box Building
+# Packer — golden boxes
 
-This directory contains all code to build base boxes.
+HCL2 templates, one directory per OS. Shared values are in `common/olympus.pkrvars.hcl`. Each
+directory declares the variables it uses, and Packer only warns about shared values that a
+directory doesn't use.
 
-### Contents
+| Box (`olympus build <box>`) | Directory | Sources | Arch |
+|-----------------------------|-----------|---------|------|
+| `elastomic` | `ubuntu/` with `-var flavor=elastomic` | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
+| `ubuntu` | `ubuntu/` | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
+| `rocky9` | `rocky9/` | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
+| `windows11` | `windows11/` | vmware-iso, virtualbox-iso | x86_64, aarch64 (VMware Fusion) |
 
-- [qemu/](./qemu) - this directory is a port of @dcode's work building for GCP (WIP) 
-- [vbox-elastic/](./vbox-elastic) - Elastic Stack using the Virtualbox provider
-- [vbox-centos7/](./vbox-centos7) - Linux SMB / web / file share via Virtualbox provider
-- [vbox-windows10/](./vbox-windows10) - Windows 10 client box via Virtualbox provider
+## What gets baked, and what doesn't
 
+The rule is to bake what is slow and stable, and provision what is fast and variable.
 
+* **Baked:** the OS install and updates, guest tools, the in-guest Ansible runtime
+  (`/opt/olympus/ansible`), and the `common` role. The elastomic box also gets the `docker` role
+  and the pinned Elastic images, pulled in advance.
+* **Deploy time:** the Elastic stack itself, Fleet policy, agent enrollment, Sysmon, audit policy,
+  Defender posture, Atomic Red Team, Caldera, and anything else a scenario toggles.
+* **Never baked:** passwords, enrollment tokens and API keys.
 
-### Requirements
+## Building
 
-- Virtualbox
-- Packer
-- Vagrant
+```sh
+cd packer/rocky9
+packer init .
+packer build -var-file=../common/olympus.pkrvars.hcl -only='vmware-iso.rocky9' .
+vagrant box add --name olympus/rocky9 --provider vmware_desktop --architecture amd64 ../_output/vmware-olympus-rocky9-x86_64-*.box
+```
 
+`./olympus build rocky9 --provider vmware` runs the same steps for you.
 
-### Build Instructions
+* **Linux boxes** bake with the Packer `ansible` provisioner, so build them on a Linux host (or CI)
+  that has `ansible-core` 2.18 or later installed. Lab hosts never need Ansible.
+* **arm64:** pass `-var arch=aarch64`. QEMU on macOS needs `-var qemu_accelerator=hvf` and
+  `-var qemu_efi_aarch64=/opt/homebrew/share/qemu/edk2-aarch64-code.fd`.
+* **ISOs and checksums:** Ubuntu and Rocky verify against the vendors' published `SHA256SUMS` and
+  `CHECKSUM` files. Rocky follows the `Rocky-9-latest` boot ISO. Ubuntu is pinned with
+  `ubuntu_version`.
 
-Move to the directory specific to your target box and execute packer with the build 
-option followed by the JSON file. Example:  
+### Windows 11
 
-1. Download the Virtualbox Guest Additions ISO locally:
-    - `cd packer/_iso/ && curl -O https://download.virtualbox.org/virtualbox/6.1.26/VBoxGuestAdditions_6.1.26.iso`
-2. Move into a box folder:
-    - `cd ../packer/vbox-centos7`
-3. Run the build:
-    - `packer build centos7.json`
-    - `PACKER_LOG=1 packer build centos7.json`
-4. WAIT...
+Microsoft doesn't publish a stable direct URL for the Windows 11 Enterprise Evaluation ISO.
 
-Upon a successful run, the Vagrant .box files are saved to the `../_output` folder.
+1. Download it from the [Evaluation Center](https://www.microsoft.com/evalcenter/evaluate-windows-11-enterprise)
+   into `packer/_iso/windows11-enterprise-eval-x86_64.iso`.
+2. Build it, passing the ISO's checksum:
+   `packer build -var-file=../common/olympus.pkrvars.hcl -var iso_checksum=sha256:<hash> -only='vmware-iso.windows11' .`
+3. On Apple Silicon there is no ARM64 evaluation ISO. Create an ARM64 Windows 11 ISO (for example
+   with Microsoft's ARM64 media tools or UUP), then pass `-var arch=aarch64 -var iso_url=...`. The
+   answer file switches to `arm64` automatically. VMware Tools on ARM64 is installed from the Fusion
+   menu after the build.
 
+The answer file creates the standard `vagrant`/`vagrant` box account and bypasses the TPM and
+Secure Boot checks, because VirtualBox has no vTPM by default. VMware builds get a software vTPM
+and Secure Boot. Set `-var windows_update=true` to apply updates during the build, which takes
+longer.
 
-### Box Upload
+## CI
 
-1. Ask a project owner for access to the Vagrant Cloud account and auth token.
-2. Login to vagrant cloud: `vagrant cloud auth login`
-    - Validate: `vagrant cloud auth login --check`
-3. TODO
+`.github/workflows/lint.yml` runs `packer fmt -check` and `packer validate` for every box and
+architecture on each PR. `.github/workflows/build-boxes.yml` builds the Linux boxes with QEMU/KVM
+on GitHub-hosted runners. VMware, VirtualBox and Windows builds run on a self-hosted runner labeled
+`olympus-builder`, because they need nested virtualization and the Windows ISO.

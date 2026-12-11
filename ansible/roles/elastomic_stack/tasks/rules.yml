@@ -1,0 +1,33 @@
+---
+# Baseline rules come from Elastic's prebuilt set (LinuxDR/WindowsDR flags in .env). Lab- or
+# scenario-specific rules are NDJSON exports in detect/rules/:
+#   - detect/rules/*.ndjson              always imported
+#   - olympus.vars.detection_rule_files  extra files a scenario names (relative to detect/rules/)
+- name: Rules | find baseline rule exports
+  ansible.builtin.find:
+    paths: "{{ ec_rules_dir }}"
+    patterns: "*.ndjson"
+    recurse: false
+  register: ec_rule_exports
+
+- name: Rules | import into the detection engine
+  ansible.builtin.uri:
+    url: "{{ ec_kibana_url }}/api/detection_engine/rules/_import?overwrite=true"
+    method: POST
+    user: elastic
+    password: "{{ ec_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ ec_ca }}"
+    headers:
+      kbn-xsrf: olympus
+    body_format: form-multipart
+    body:
+      file:
+        filename: "{{ item }}"
+        mime_type: application/ndjson
+  loop: >-
+    {{ (ec_rule_exports.files | map(attribute='path') | list)
+       + (ec_rule_files | map('regex_replace', '^', ec_rules_dir ~ '/') | list) }}
+  register: ec_rule_import
+  changed_when: ec_rule_import.json.success_count | default(0) > 0
+  failed_when: ec_rule_import.status != 200 or not ec_rule_import.json.success | default(false)

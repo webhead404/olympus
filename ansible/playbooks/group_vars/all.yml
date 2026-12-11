@@ -1,0 +1,47 @@
+---
+# Lowest-precedence defaults (playbook group_vars), used when running outside Vagrant (Packer bake, CI, or a Linux controller against a
+# running lab with inventories/lab). Under Vagrant the full `olympus` dict is passed as extra vars
+# from deploy/config.yml and replaces this one wholesale.
+olympus:
+  lab:
+    name: olympus
+    network_cidr: 192.168.56.0/24
+    domain: olympus.lab
+    timezone: UTC
+  versions:
+    elastic: 9.5.7
+    caldera: 5.3.0
+    powershell: 7.6.11
+    nodejs: "22"
+    invoke_atomicredteam: master
+    atomics: master
+  sources:
+    atomic_red_team_repo: https://github.com/redcanaryco/atomic-red-team
+    invoke_atomicredteam_repo: https://github.com/redcanaryco/invoke-atomicredteam
+    caldera_repo: https://github.com/mitre/caldera
+    elastic_artifacts: https://artifacts.elastic.co/downloads/beats/elastic-agent
+  detect:
+    container_mem_limit: 2147483648
+    license: basic
+    enable_prebuilt_rules: { linux: true, windows: true, macos: false }
+    agent_policy_name: Endpoint Policy
+    integrations: [windows]
+    share_port: 8088
+  vars:
+    defender_mode: exclusions
+    decoy_data: true
+    caldera_agent: false
+    atomic_techniques: []
+  scenario:
+  elastomic_ip: 192.168.56.10
+  elastomic_enabled: true
+  redops_ip: 192.168.56.20
+  hosts: {}
+
+# Playbook group_vars are the lowest-precedence vars, so these defaults never mask inventory
+# host/group vars or Vagrant's extra vars.
+olympus_vm: "{{ inventory_hostname }}"
+olympus_roles: []
+# Secrets: Vagrant passes them from deploy/.state/secrets.json. For standalone runs keep them in an
+# ansible-vault file (see vault.yml.example) and pass --ask-vault-pass.
+olympus_secrets: {}

@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# Publishes only the lab CA certificate and the agent enrollment token on the lab network, so
+# victims can enroll without ever holding Elastic credentials.
+[Unit]
+Description=Olympus enrollment share
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -m http.server {{ ec_share_port }} --bind {{ ec_lab_ip }} --directory {{ ec_share_dir }}
+User=nobody
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

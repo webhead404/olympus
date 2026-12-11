@@ -1,0 +1,11 @@
+# Full adversary emulation: a Caldera 5.x server on redops and Sandcat agents on the victims.
+# The dataset runner drives the adversary below through Caldera's REST API.
+name: caldera-adversary
+description: Caldera 5.x on redops with Sandcat agents on Windows 11 and Rocky 9.
+hosts: [elastomic, redops, windows11, rocky9]
+vars:
+  caldera_agent: true
+  defender_mode: disabled
+# "Ransack" (discover host details, steal sensitive files) from Caldera's stockpile plugin.
+caldera_adversary: de07f52d-9928-4071-9142-cb1d3bd851e8
+atomic_techniques: []

@@ -1,0 +1,86 @@
+---
+- name: Victim | nginx
+  when: "'nginx' in victim_services_enabled"
+  block:
+    - name: Victim | install nginx
+      ansible.builtin.package:
+        name: nginx
+        state: present
+
+    - name: Victim | intranet page
+      ansible.builtin.template:
+        src: index.html.j2
+        dest: "{{ '/var/www/html/index.html' if ansible_facts.os_family == 'Debian' else '/usr/share/nginx/html/index.html' }}"
+        mode: "0644"
+
+    - name: Victim | nginx running
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+- name: Victim | samba
+  when: "'samba' in victim_services_enabled"
+  block:
+    - name: Victim | install samba
+      ansible.builtin.package:
+        name: "{{ ['samba', 'samba-client'] if ansible_facts.os_family == 'RedHat' else ['samba', 'smbclient'] }}"
+        state: present
+
+    - name: Victim | share directory
+      ansible.builtin.file:
+        path: "{{ victim_samba_share }}"
+        state: directory
+        mode: "0755"
+
+    - name: Victim | let samba export it under SELinux
+      ansible.posix.seboolean:
+        name: samba_export_all_ro
+        state: true
+        persistent: true
+      when: ansible_facts.selinux.status | default('disabled') == 'enabled'
+
+    - name: Victim | decoy loot
+      ansible.builtin.template:
+        src: decoy-credentials.txt.j2
+        dest: "{{ victim_samba_share }}/it-handover.txt"
+        mode: "0644"
+      when: victim_decoy_data | bool
+
+    - name: Victim | decoy account exists (the bait credentials are real)
+      ansible.builtin.user:
+        name: "{{ victim_samba_decoy_user }}"
+        password: "{{ victim_samba_decoy_password | password_hash('sha512', 'olympuslab') }}"
+        shell: /bin/bash
+        create_home: true
+      when: victim_decoy_data | bool
+      no_log: true
+
+    - name: Victim | smb.conf
+      ansible.builtin.template:
+        src: smb.conf.j2
+        dest: /etc/samba/smb.conf
+        mode: "0644"
+      notify: Restart samba
+
+    - name: Victim | samba running
+      ansible.builtin.service:
+        name: "{{ 'smbd' if ansible_facts.os_family == 'Debian' else 'smb' }}"
+        state: started
+        enabled: true
+
+- name: Victim | cockpit (EL)
+  when:
+    - "'cockpit' in victim_services_enabled"
+    - ansible_facts.os_family == 'RedHat'
+  block:
+    - name: Victim | install cockpit
+      ansible.builtin.package:
+        name: cockpit
+        state: present
+
+    - name: Victim | cockpit socket
+      ansible.builtin.service:
+        name: cockpit.socket
+        state: started
+        enabled: true

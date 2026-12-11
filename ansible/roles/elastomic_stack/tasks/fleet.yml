@@ -1,0 +1,181 @@
+---
+# Idempotent Fleet reconciliation. elastic-container.sh does a first-pass setup; this makes the
+# result match deploy/config.yml every run (lab-IP Fleet/ES hosts, the victims' agent policy,
+# Elastic Defend + configured integrations) and publishes an enrollment token to the share.
+- name: Fleet | reconcile
+  module_defaults:
+    ansible.builtin.uri:
+      user: elastic
+      password: "{{ ec_elastic_password }}"
+      force_basic_auth: true
+      ca_path: "{{ ec_ca }}"
+      headers:
+        kbn-xsrf: olympus
+      body_format: json
+      return_content: true
+  block:
+    - name: Fleet | ensure Fleet is set up
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/setup"
+        method: POST
+      register: ec_fleet_setup
+      until: ec_fleet_setup.status == 200
+      retries: 30
+      delay: 10
+
+    - name: Fleet | read Fleet Server hosts
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/fleet_server_hosts"
+      register: ec_fsh
+
+    - name: Fleet | point the default Fleet Server host at the lab IP
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/fleet_server_hosts/{{ ec_fsh_default.id }}"
+        method: PUT
+        body:
+          host_urls: ["{{ ec_fleet_url }}"]
+      vars:
+        ec_fsh_default: "{{ ec_fsh.json['items'] | selectattr('is_default') | first }}"
+      when:
+        - ec_fsh.json['items'] | selectattr('is_default') | list | length > 0
+        - ec_fsh_default.host_urls != [ec_fleet_url]
+      changed_when: true
+
+    - name: Fleet | create the default Fleet Server host
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/fleet_server_hosts"
+        method: POST
+        body:
+          name: olympus
+          is_default: true
+          host_urls: ["{{ ec_fleet_url }}"]
+      when: ec_fsh.json['items'] | selectattr('is_default') | list | length == 0
+      changed_when: true
+
+    - name: Fleet | CA fingerprint for the default output
+      ansible.builtin.command: openssl x509 -in {{ ec_ca }} -noout -fingerprint -sha256
+      register: ec_ca_fp
+      changed_when: false
+
+    - name: Fleet | default output -> lab IP, trusting the lab CA
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/outputs/fleet-default-output"
+        method: PUT
+        body:
+          hosts: ["https://{{ ec_lab_ip }}:9200"]
+          ca_trusted_fingerprint: "{{ ec_ca_fp.stdout.split('=')[1] | replace(':', '') }}"
+      changed_when: false
+
+    - name: Fleet | read agent policies
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/agent_policies?perPage=1000"
+      register: ec_policies
+
+    - name: Fleet | create the victims' agent policy
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/agent_policies?sys_monitoring=true"
+        method: POST
+        body:
+          name: "{{ ec_policy_name }}"
+          namespace: default
+          description: "Olympus victims ({{ olympus.lab.name }})"
+          monitoring_enabled: [logs, metrics]
+          inactivity_timeout: 1209600
+      register: ec_policy_created
+      when: ec_policies.json['items'] | selectattr('name', 'equalto', ec_policy_name) | list | length == 0
+      changed_when: true
+
+    - name: Fleet | remember the policy id
+      ansible.builtin.set_fact:
+        ec_policy_id: >-
+          {{ ec_policy_created.json.item.id if (ec_policy_created is changed)
+             else (ec_policies.json['items'] | selectattr('name', 'equalto', ec_policy_name) | first).id }}
+
+    - name: Fleet | read package policies
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/package_policies?perPage=1000"
+      register: ec_pkg_policies
+
+    - name: Fleet | integrations already on the policy
+      ansible.builtin.set_fact:
+        ec_present_pkgs: >-
+          {{ ec_pkg_policies.json['items']
+             | selectattr('policy_ids', 'contains', ec_policy_id)
+             | map(attribute='package.name') | list }}
+
+    - name: Fleet | look up integration package versions
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/epm/packages/{{ item }}"
+      loop: "{{ (['endpoint'] + ec_integrations) | difference(ec_present_pkgs) }}"
+      register: ec_pkg_info
+
+    - name: Fleet | add Elastic Defend (EDR Complete)
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/package_policies"
+        method: POST
+        body:
+          name: "elastic-defend-{{ olympus.lab.name }}"
+          namespace: default
+          policy_ids: ["{{ ec_policy_id }}"]
+          enabled: true
+          package:
+            name: endpoint
+            title: Elastic Defend
+            version: "{{ item.json.item.version }}"
+          inputs:
+            - type: ENDPOINT_INTEGRATION_CONFIG
+              enabled: true
+              streams: []
+              config:
+                _config:
+                  value:
+                    type: endpoint
+                    endpointConfig:
+                      preset: EDRComplete
+      loop: "{{ ec_pkg_info.results | selectattr('item', 'equalto', 'endpoint') | list }}"
+      loop_control:
+        label: endpoint
+      changed_when: true
+
+    - name: Fleet | add configured integrations with default inputs
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/package_policies"
+        method: POST
+        body:
+          name: "{{ item.item }}-{{ olympus.lab.name }}"
+          namespace: default
+          policy_ids: ["{{ ec_policy_id }}"]
+          package:
+            name: "{{ item.item }}"
+            version: "{{ item.json.item.version }}"
+      loop: "{{ ec_pkg_info.results | rejectattr('item', 'equalto', 'endpoint') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+      changed_when: true
+
+    - name: Fleet | read enrollment tokens
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/enrollment_api_keys?perPage=1000"
+      register: ec_tokens
+      until: >-
+        ec_tokens.json['items'] | selectattr('policy_id', 'equalto', ec_policy_id)
+        | selectattr('active') | list | length > 0
+      retries: 12
+      delay: 5
+      no_log: true
+
+    - name: Fleet | publish enrollment details for victims
+      ansible.builtin.copy:
+        dest: "{{ ec_share_dir }}/enrollment.json"
+        mode: "0644"
+        content: "{{ ec_enrollment | to_nice_json }}\n"
+      vars:
+        ec_enrollment:
+          fleet_url: "{{ ec_fleet_url }}"
+          stack_version: "{{ ec_stack_version }}"
+          policy: "{{ ec_policy_name }}"
+          policy_id: "{{ ec_policy_id }}"
+          enrollment_token: >-
+            {{ (ec_tokens.json['items'] | selectattr('policy_id', 'equalto', ec_policy_id)
+                | selectattr('active') | first).api_key }}
+      no_log: true

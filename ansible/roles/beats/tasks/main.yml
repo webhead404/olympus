@@ -1,0 +1,59 @@
+---
+- name: Beats | require an API key
+  ansible.builtin.assert:
+    that: beats_api_key | length > 0
+    fail_msg: "beats needs olympus.vars.beats_api_key (an Elasticsearch API key); Elastic Agent covers the same data without it."
+
+- name: Beats | fetch the lab CA
+  ansible.builtin.get_url:
+    url: "{{ beats_share_url }}/ca.crt"
+    dest: "{{ beats_ca_path }}"
+    mode: "0644"
+
+- name: Beats | Elastic package repository (Debian family)
+  ansible.builtin.deb822_repository:
+    name: elastic
+    types: [deb]
+    uris: "https://artifacts.elastic.co/packages/{{ beats_version.split('.')[0] }}.x/apt"
+    suites: [stable]
+    components: [main]
+    signed_by: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+  when: ansible_facts.os_family == 'Debian'
+
+- name: Beats | Elastic package repository (EL)
+  ansible.builtin.yum_repository:
+    name: elastic
+    description: Elastic {{ beats_version.split('.')[0] }}.x
+    baseurl: "https://artifacts.elastic.co/packages/{{ beats_version.split('.')[0] }}.x/yum"
+    gpgkey: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    gpgcheck: true
+  when: ansible_facts.os_family == 'RedHat'
+
+- name: Beats | install pinned version
+  ansible.builtin.package:
+    name: "{{ item }}{{ '=' if ansible_facts.os_family == 'Debian' else '-' }}{{ beats_version }}"
+    state: present
+    update_cache: true
+  loop: "{{ beats_enabled }}"
+
+- name: Beats | configure
+  ansible.builtin.template:
+    src: beat.yml.j2
+    dest: /etc/{{ item }}/{{ item }}.yml
+    mode: "0600"
+  loop: "{{ beats_enabled }}"
+  no_log: true
+
+- name: Beats | enable Filebeat modules
+  ansible.builtin.command: filebeat modules enable {{ beats_filebeat_modules | join(' ') }}
+  register: beats_mods
+  changed_when: "'Enabled' in beats_mods.stdout"
+  when: "'filebeat' in beats_enabled"
+
+- name: Beats | start
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: restarted
+    enabled: true
+  loop: "{{ beats_enabled }}"
+  changed_when: false

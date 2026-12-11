@@ -1,0 +1,7 @@
+---
+# Intentionally attackable services. Each is a toggle; trim per host in host_vars or per scenario.
+victim_services_enabled: [nginx, samba, cockpit]
+victim_samba_share: /srv/samba/finance
+victim_decoy_data: "{{ olympus.vars.decoy_data | default(true) }}"
+victim_samba_decoy_user: svc_backup
+victim_samba_decoy_password: "{{ olympus_secrets.samba_decoy_password | default('Summer2024!') }}"

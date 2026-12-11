@@ -1,0 +1,5 @@
+# The default range: detection node + Windows 11 + Rocky 9 victims, everything on.
+name: baseline
+description: Elastic 9.x detection node with Windows 11 and Rocky 9 victims, Atomic Red Team on both.
+hosts: [elastomic, windows11, rocky9]
+atomic_techniques: [T1059.001, T1082, T1087.001]

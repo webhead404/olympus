@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+[Unit]
+Description=MITRE Caldera {{ caldera_version }}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ caldera_user }}
+WorkingDirectory={{ caldera_dir }}
+ExecStart={{ caldera_dir }}/.venv/bin/python server.py --log INFO
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

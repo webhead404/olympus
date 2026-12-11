@@ -1,0 +1,35 @@
+# Rocky Linux ${major} kickstart for the Olympus victim box (network install from the boot ISO).
+text
+url --url="https://dl.rockylinux.org/pub/rocky/${major}/BaseOS/${arch}/os/"
+repo --name=AppStream --baseurl="https://dl.rockylinux.org/pub/rocky/${major}/AppStream/${arch}/os/"
+lang en_US.UTF-8
+keyboard us
+timezone UTC --utc
+network --bootproto=dhcp --device=link --activate --onboot=yes --hostname=rocky9
+firewall --enabled --ssh
+selinux --enforcing
+firstboot --disabled
+rootpw --lock
+# "vagrant" — the standard, public Vagrant box password (not a secret).
+user --name=vagrant --groups=wheel --password=vagrant --plaintext
+zerombr
+clearpart --all --initlabel
+autopart --type=lvm --nohome
+bootloader --timeout=1
+reboot --eject
+
+%packages --ignoremissing --excludedocs
+@^minimal-environment
+openssh-server
+sudo
+curl
+tar
+bzip2
+-iwl*firmware
+%end
+
+%post
+echo 'vagrant ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/vagrant
+chmod 0440 /etc/sudoers.d/vagrant
+sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
+%end

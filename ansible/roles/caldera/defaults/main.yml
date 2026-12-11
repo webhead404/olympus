@@ -1,0 +1,10 @@
+---
+# MITRE Caldera 5.x. Treated as a fresh install (the 2.8.1 path this replaces shares nothing).
+caldera_version: "{{ olympus.versions.caldera }}"
+caldera_repo: "{{ olympus.sources.caldera_repo }}"
+caldera_dir: /opt/caldera
+caldera_user: caldera
+caldera_port: 8888
+caldera_bind_ip: "{{ olympus.redops_ip | default(ansible_facts.default_ipv4.address) }}"
+caldera_plugins: [access, atomic, compass, debrief, fieldmanual, manx, response, sandcat, stockpile, training, magma]
+caldera_nodejs_stream: "{{ olympus.versions.nodejs | default('22') }}"

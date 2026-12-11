@@ -1,0 +1,9 @@
+---
+common_packages_all: [curl, jq, git, vim, tmux, unzip, tar, rsync, chrony, openssl]
+common_packages_family:
+  Debian: [ca-certificates, gnupg, python3-venv, ufw, auditd]
+  RedHat: [ca-certificates, gnupg2, python3-pip, firewalld, audit, policycoreutils-python-utils]
+# Trust the whole lab network on the host firewall (victims must be reachable to be attacked;
+# the detection node must accept agents). Everything else keeps the distro default.
+common_trust_lab_network: true
+common_timezone: "{{ olympus.lab.timezone | default('UTC') }}"

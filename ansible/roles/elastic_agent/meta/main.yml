@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  role_name: elastic_agent
+  author: olympus
+  description: Enroll a Linux victim into the elastomic Fleet Server (Elastic 9.x)
+  license: Apache-2.0
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+    - name: EL
+      versions: ["9"]
+dependencies: []

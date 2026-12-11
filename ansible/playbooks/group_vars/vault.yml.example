@@ -1,0 +1,15 @@
+---
+# Standalone (non-Vagrant) runs only. Copy to inventories/<name>/group_vars/all/vault.yml, then:
+#   ansible-vault encrypt inventories/<name>/group_vars/all/vault.yml
+#   ansible-playbook -i inventories/<name> playbooks/site.yml --ask-vault-pass
+# Under Vagrant these are generated per deploy into deploy/.state/secrets.json instead.
+olympus_secrets:
+  elastic_password: CHANGE_ME
+  kibana_password: CHANGE_ME
+  kibana_encryption_key: CHANGE_ME_TO_64_HEX_CHARS_____________________________________
+  samba_decoy_password: Summer2024!
+  caldera_admin_password: CHANGE_ME
+  caldera_api_key_red: CHANGE_ME
+  caldera_api_key_blue: CHANGE_ME
+  caldera_encryption_key: CHANGE_ME
+  caldera_crypt_salt: CHANGE_ME

@@ -1,0 +1,8 @@
+---
+# Collections the roles use beyond ansible.builtin. Installed into each Linux guest by
+# deploy/scripts/bootstrap-ansible.sh (deploy time) and on the build host by `olympus build`.
+collections:
+  - name: ansible.posix
+    version: ">=1.5.4"
+  - name: community.general
+    version: ">=9.0.0"

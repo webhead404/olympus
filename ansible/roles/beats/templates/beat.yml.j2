@@ -1,0 +1,27 @@
+# {{ ansible_managed }}
+{% if item == 'filebeat' %}
+filebeat.config.modules:
+  path: ${path.config}/modules.d/*.yml
+  reload.enabled: false
+{% else %}
+auditbeat.modules:
+  - module: auditd
+    audit_rule_files: ["${path.config}/audit.rules.d/*.conf"]
+  - module: file_integrity
+    paths: [/bin, /usr/bin, /sbin, /usr/sbin, /etc]
+  - module: system
+    datasets: [package, host, login, process, socket, user]
+    state.period: 12h
+{% endif %}
+setup.ilm.enabled: true
+output.elasticsearch:
+  hosts: {{ beats_es_hosts | to_json }}
+  api_key: "{{ beats_api_key }}"
+  ssl.certificate_authorities: ["{{ beats_ca_path }}"]
+processors:
+  - add_host_metadata: ~
+  - add_fields:
+      target: labels
+      fields:
+        lab: {{ olympus.lab.name }}
+        vm: {{ olympus_vm }}

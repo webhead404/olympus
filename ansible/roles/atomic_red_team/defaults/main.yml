@@ -1,0 +1,11 @@
+---
+art_root: /opt/AtomicRedTeam
+art_pwsh_version: "{{ olympus.versions.powershell }}"
+art_pwsh_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'x64' }}"
+art_pwsh_dir: /opt/microsoft/powershell/7
+art_pwsh_release: https://github.com/PowerShell/PowerShell/releases/download/v{{ art_pwsh_version }}
+art_pwsh_url: "{{ art_pwsh_release }}/powershell-{{ art_pwsh_version }}-linux-{{ art_pwsh_arch }}.tar.gz"
+art_invoke_repo: "{{ olympus.sources.invoke_atomicredteam_repo }}"
+art_invoke_ref: "{{ olympus.versions.invoke_atomicredteam }}"
+art_atomics_repo: "{{ olympus.sources.atomic_red_team_repo }}"
+art_atomics_ref: "{{ olympus.versions.atomics }}"

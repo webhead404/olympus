@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.0.0-dev — ground-up modernization (unreleased)
+
+- New: modular, variable-driven layout: `detect/`, `packer/`, `deploy/`, `ansible/`, `windows/`,
+  `scenarios/`, `datasets/`, `cli/`. The v1 tree moved to `legacy/`.
+- New: containerized Elastic 9.x detection stack (vendored peasead/elastic-container) inside a lean
+  `elastomic` Ubuntu VM, with idempotent Fleet reconciliation and verified TLS everywhere.
+- New: provider abstraction, VMware-first (Workstation/Fusion), with VirtualBox, libvirt, QEMU and
+  Parallels as alternatives. Boxes are selected by architecture, so Apple Silicon runs native arm64
+  guests.
+- New: Packer HCL2 templates for Ubuntu LTS / elastomic, Rocky Linux 9 and Windows 11, covering
+  vmware-iso, virtualbox-iso and qemu on x86_64 and aarch64.
+- New: Ansible roles (`common`, `docker`, `elastomic_stack`, `elastic_agent`, `beats`,
+  `atomic_red_team`, `caldera`, `caldera_agent`, `victim_services`) that run in the guest through
+  `ansible_local`, so the host needs no Ansible.
+- New: PowerShell modules for the Windows victim (`windows_hardening`, `windows_audit_policy`,
+  `sysmon`, `elastic_agent_enroll`, `atomic_red_team`, `caldera_agent`).
+- New: scenario framework (`scenarios/*.yml`) and headless dataset runner that exports in OTRF
+  Security-Datasets style.
+- New: stdlib-only `olympus` CLI, replacing `stationctl`.
+- New: per-deploy generated secrets. Victims enroll with a token and never hold Elastic credentials.
+- New: CI for yamllint, ansible-lint, packer fmt/validate, shellcheck, PSScriptAnalyzer, CLI tests
+  and scenario resolution, plus box-build and dataset workflows.
+- Update: Elastic 7.16 → 9.5, Windows 10 RTM → Windows 11, Debian 11 / CentOS 7 → Rocky 9 / Ubuntu
+  24.04, Prelude Operator → Caldera 5.3 and Atomic Red Team.
+
 ## 0.9.3 -- 2021-10-11
 
 - New: Virtualbox Guest Additions included in boxes

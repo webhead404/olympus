@@ -1,0 +1,6 @@
+---
+ea_share_url: "http://{{ olympus.elastomic_ip }}:{{ olympus.detect.share_port }}"
+ea_artifacts: "{{ olympus.sources.elastic_artifacts }}"
+ea_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'x86_64' }}"
+ea_ca_path: /etc/olympus/elastic-ca.crt
+ea_wait_retries: 90   # x10s: victims may come up while elastomic is still starting

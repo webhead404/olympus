@@ -1,0 +1,20 @@
+---
+ec_source_dir: /olympus/detect/elastic-container
+ec_rules_dir: /olympus/detect/rules
+ec_dir: /opt/olympus/elastic-container
+ec_share_dir: /opt/olympus/share
+ec_lab_ip: "{{ olympus.elastomic_ip }}"
+ec_hostname: "{{ olympus.hosts[olympus_vm].hostname | default(olympus_vm) }}"
+ec_stack_version: "{{ olympus.versions.elastic }}"
+ec_share_port: "{{ olympus.detect.share_port }}"
+ec_policy_name: "{{ olympus.detect.agent_policy_name }}"
+ec_integrations: "{{ olympus.detect.integrations | default([]) }}"
+ec_rule_files: "{{ olympus.vars.detection_rule_files | default([]) }}"   # scenario-specific, relative to ec_rules_dir
+ec_elastic_password: "{{ olympus_secrets.elastic_password }}"
+ec_kibana_password: "{{ olympus_secrets.kibana_password }}"
+ec_kibana_encryption_key: "{{ olympus_secrets.kibana_encryption_key }}"
+ec_kibana_url: https://127.0.0.1:5601
+ec_es_url: https://127.0.0.1:9200
+ec_fleet_url: "https://{{ ec_lab_ip }}:8220"
+ec_ca: "{{ ec_share_dir }}/ca.crt"
+ec_start_timeout: 1800

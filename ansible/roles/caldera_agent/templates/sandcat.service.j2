@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Caldera Sandcat agent (lab)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart={{ caldera_agent_dir }}/sandcat -server {{ caldera_agent_server }} -group {{ caldera_agent_group }}
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

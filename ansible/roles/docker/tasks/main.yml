@@ -1,0 +1,39 @@
+---
+- name: Docker | apt repository (Debian family)
+  when: ansible_facts.os_family == 'Debian'
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: [deb]
+    uris: "{{ docker_repo_base }}/{{ ansible_facts.distribution | lower }}"
+    suites: ["{{ ansible_facts.distribution_release }}"]
+    components: [stable]
+    architectures: ["{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"]
+    signed_by: "{{ docker_repo_base }}/{{ ansible_facts.distribution | lower }}/gpg"
+    state: present
+
+- name: Docker | dnf repository (EL)
+  when: ansible_facts.os_family == 'RedHat'
+  ansible.builtin.get_url:
+    url: "{{ docker_repo_base }}/rhel/docker-ce.repo"
+    dest: /etc/yum.repos.d/docker-ce.repo
+    mode: "0644"
+
+- name: Docker | install engine and compose plugin
+  ansible.builtin.package:
+    name: "{{ docker_packages }}"
+    state: present
+    update_cache: true
+
+- name: Docker | start and enable
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Docker | let lab users run docker
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: true
+  loop: "{{ docker_users }}"
+  failed_when: false

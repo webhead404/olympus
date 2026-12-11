@@ -1,0 +1,8 @@
+# Embedded in the Windows box so it works with a plain `vagrant init olympus/windows11` too.
+Vagrant.configure('2') do |config|
+  config.vm.guest = :windows
+  config.vm.communicator = 'winrm'
+  config.vm.boot_timeout = 900
+  config.winrm.username = 'vagrant'
+  config.winrm.password = 'vagrant'
+end

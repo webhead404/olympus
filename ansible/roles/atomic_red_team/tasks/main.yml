@@ -1,0 +1,79 @@
+---
+- name: Atomic | PowerShell runtime dependency (ICU)
+  ansible.builtin.package:
+    name: "{{ 'libicu' if ansible_facts.os_family == 'RedHat' else 'libicu74' }}"
+    state: present
+
+- name: Atomic | installed PowerShell version
+  ansible.builtin.command: "{{ art_pwsh_dir }}/pwsh -NoProfile -Command $PSVersionTable.PSVersion.ToString()"
+  register: art_pwsh_have
+  changed_when: false
+  failed_when: false
+
+- name: Atomic | install PowerShell
+  when: art_pwsh_have.rc != 0 or art_pwsh_have.stdout | trim != art_pwsh_version
+  block:
+    - name: Atomic | PowerShell directory
+      ansible.builtin.file:
+        path: "{{ art_pwsh_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Atomic | unpack PowerShell release
+      ansible.builtin.unarchive:
+        src: "{{ art_pwsh_url }}"
+        dest: "{{ art_pwsh_dir }}"
+        remote_src: true
+
+    - name: Atomic | pwsh executable
+      ansible.builtin.file:
+        path: "{{ art_pwsh_dir }}/pwsh"
+        mode: "0755"
+
+- name: Atomic | pwsh on PATH
+  ansible.builtin.file:
+    src: "{{ art_pwsh_dir }}/pwsh"
+    dest: /usr/bin/pwsh
+    state: link
+
+- name: Atomic | install root
+  ansible.builtin.file:
+    path: "{{ art_root }}"
+    state: directory
+    mode: "0755"
+
+- name: Atomic | Invoke-AtomicRedTeam ({{ art_invoke_ref }})
+  ansible.builtin.git:
+    repo: "{{ art_invoke_repo }}"
+    dest: "{{ art_root }}/invoke-atomicredteam"
+    version: "{{ art_invoke_ref }}"
+    depth: 1
+    force: true
+
+- name: Atomic | atomics present?
+  ansible.builtin.stat:
+    path: "{{ art_root }}/atomics/Indexes"
+  register: art_atomics
+
+- name: Atomic | fetch atomics ({{ art_atomics_ref }})
+  when: not art_atomics.stat.exists
+  block:
+    - name: Atomic | download atomics archive
+      ansible.builtin.unarchive:
+        src: "{{ art_atomics_repo }}/archive/{{ art_atomics_ref }}.tar.gz"
+        dest: "{{ art_root }}"
+        remote_src: true
+        extra_opts: [--strip-components=1, --wildcards, "*/atomics/*"]
+
+- name: Atomic | powershell-yaml module (Invoke-AtomicRedTeam dependency)
+  ansible.builtin.command: >-
+    pwsh -NoProfile -Command "if (-not (Get-Module -ListAvailable powershell-yaml)) {
+    Install-Module powershell-yaml -Scope AllUsers -Force; 'installed' }"
+  register: art_psyaml
+  changed_when: "'installed' in art_psyaml.stdout"
+
+- name: Atomic | load Invoke-AtomicRedTeam in every pwsh session
+  ansible.builtin.template:
+    src: profile.ps1.j2
+    dest: "{{ art_pwsh_dir }}/profile.ps1"
+    mode: "0644"

@@ -1,0 +1,6 @@
+# Guests are Linux/Windows; keep scripts and configs LF so they run unchanged in VMs.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.exe binary

@@ -1,0 +1,10 @@
+# Smallest useful range (~8 GB host RAM): no Windows guest.
+name: linux-only
+description: Detection node + Rocky 9 victim only, for Linux tradecraft on small hosts.
+hosts: [elastomic, rocky9]
+vms:
+  elastomic: { memory: 4096 }
+detect:
+  container_mem_limit: 1610612736
+  enable_prebuilt_rules: { linux: true, windows: false, macos: false }
+atomic_techniques: [T1053.003, T1136.001, T1548.001]

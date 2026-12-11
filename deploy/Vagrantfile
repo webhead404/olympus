@@ -1,0 +1,153 @@
+# -*- mode: ruby -*-
+# frozen_string_literal: true
+#
+# Olympus deploy tier. Thin by design: every value comes from config.yml (+ config.local.yml,
+# + an optional scenario); hypervisor specifics live in providers/*.rb.
+#
+#   vagrant up                                   # whole range, provider auto-selected
+#   OLYMPUS_SCENARIO=ransomware-sim vagrant up   # only that scenario's hosts/roles
+#   OLYMPUS_TAGS=sysmon vagrant provision windows11
+#
+# Hosts need only Vagrant + a provider: Linux guests run Ansible themselves (ansible_local),
+# the Windows guest is provisioned with native PowerShell.
+
+Vagrant.require_version '>= 2.4.0'
+
+require_relative 'lib/olympus_config'
+require_relative 'providers/registry'
+Dir[File.join(__dir__, 'providers', '*.rb')].sort.each { |f| require f unless f.end_with?('registry.rb') }
+
+module Olympus
+  RSYNC_EXCLUDES = %w[.git/ legacy/ datasets/out/ packer/_output/ packer/_iso/ deploy/.vagrant/].freeze
+  ANSIBLE_VENV = '/opt/olympus/ansible'
+
+  # Only the secrets a role needs are handed to the guest that runs it.
+  SECRETS_BY_ROLE = {
+    'elastomic_stack' => %w[elastic_password kibana_password kibana_encryption_key],
+    'victim_services' => %w[samba_decoy_password],
+    'caldera' => %w[caldera_admin_password caldera_api_key_red caldera_api_key_blue
+                    caldera_encryption_key caldera_crypt_salt]
+  }.freeze
+end
+
+begin
+  CFG = Olympus.load
+rescue Olympus::ConfigError => e
+  abort "[olympus] config error: #{e.message}"
+end
+
+PROVIDER = Olympus.choose_provider(CFG)
+ENV['VAGRANT_DEFAULT_PROVIDER'] ||= PROVIDER
+Olympus.write_resolved(CFG, PROVIDER)
+
+ELASTOMIC = CFG.dig('vms', 'elastomic')
+LAB_FACTS = {
+  'lab' => CFG['lab'],
+  'versions' => CFG['versions'],
+  'sources' => CFG['sources'],
+  'detect' => CFG['detect'],
+  'vars' => CFG['vars'],
+  'scenario' => CFG['scenario'],
+  'elastomic_ip' => ELASTOMIC['ip'],
+  'elastomic_enabled' => ELASTOMIC['enabled'],
+  'hosts' => CFG['vms'].select { |_, v| v['enabled'] }.to_h { |n, v| [n, { 'ip' => v['ip'], 'hostname' => v['hostname'], 'os' => v['os'] }] },
+  'redops_ip' => CFG.dig('vms', 'redops', 'ip')
+}.freeze
+
+def windows_env(name, vm)
+  v = CFG['vars']
+  {
+    'OLYMPUS_VM' => name,
+    'OLYMPUS_HOSTNAME' => vm['hostname'],
+    'OLYMPUS_LAB_CIDR' => CFG.dig('lab', 'network_cidr'),
+    'OLYMPUS_ELASTOMIC_IP' => ELASTOMIC['enabled'] ? ELASTOMIC['ip'] : '',
+    'OLYMPUS_SHARE_PORT' => CFG.dig('detect', 'share_port').to_s,
+    'OLYMPUS_ELASTIC_ARTIFACTS' => CFG.dig('sources', 'elastic_artifacts'),
+    'OLYMPUS_DEFENDER_MODE' => v['defender_mode'].to_s,
+    'OLYMPUS_SYSMON_URL' => CFG.dig('sources', 'sysmon_url'),
+    'OLYMPUS_SYSMON_CONFIG_URL' => CFG.dig('sources', 'sysmon_config_url'),
+    'OLYMPUS_INVOKE_ART_BRANCH' => CFG.dig('versions', 'invoke_atomicredteam').to_s,
+    'OLYMPUS_ATOMICS_BRANCH' => CFG.dig('versions', 'atomics').to_s,
+    'OLYMPUS_CALDERA_URL' => "http://#{CFG.dig('vms', 'redops', 'ip')}:8888"
+  }
+end
+
+def configure_linux(node, name, vm)
+  node.vm.synced_folder '.', '/vagrant', disabled: true
+  # libvirt/qemu override this with rsync (same guest path, so theirs wins).
+  node.vm.synced_folder '..', '/olympus', mount_options: ['ro']
+
+  node.vm.provision 'bootstrap-ansible', type: 'shell', path: 'scripts/bootstrap-ansible.sh',
+                                         env: { 'OLYMPUS_ANSIBLE_VENV' => Olympus::ANSIBLE_VENV }
+
+  roles = vm['roles']
+  secrets = roles.flat_map { |r| Olympus::SECRETS_BY_ROLE.fetch(r, []) }.uniq
+  node.vm.provision 'ansible', type: 'ansible_local' do |a|
+    a.install = false
+    a.playbook_command = "#{Olympus::ANSIBLE_VENV}/bin/ansible-playbook"
+    a.provisioning_path = '/olympus/ansible'
+    a.config_file = '/olympus/ansible/ansible.cfg'
+    a.playbook = 'playbooks/site.yml'
+    a.compatibility_mode = '2.0'
+    a.tags = ENV['OLYMPUS_TAGS'].split(',') if ENV['OLYMPUS_TAGS']
+    a.skip_tags = ENV['OLYMPUS_SKIP_TAGS'].split(',') if ENV['OLYMPUS_SKIP_TAGS']
+    a.verbose = ENV['OLYMPUS_ANSIBLE_VERBOSE'] if ENV['OLYMPUS_ANSIBLE_VERBOSE']
+    a.groups = { (name == 'elastomic' ? 'detect' : (name == 'redops' ? 'attack' : 'victims')) => [name] }
+    a.extra_vars = {
+      'olympus' => LAB_FACTS,
+      'olympus_vm' => name,
+      'olympus_roles' => roles,
+      'olympus_secrets' => CFG['secrets'].slice(*secrets)
+    }
+  end
+end
+
+def configure_windows(node, name, vm)
+  node.vm.guest = :windows
+  node.vm.communicator = 'winrm'
+  node.vm.boot_timeout = 900
+  node.vm.synced_folder '.', '/vagrant', disabled: true
+
+  only = ENV['OLYMPUS_TAGS']&.split(',')
+  vm['modules'].each do |mod|
+    next if only && !only.include?(mod)
+
+    node.vm.provision mod, type: 'shell', path: "../windows/modules/#{mod}.ps1",
+                           env: windows_env(name, vm), privileged: true
+  end
+end
+
+Vagrant.configure('2') do |config|
+  config.vm.box_check_update = false
+
+  # Bring-up order matters: victims wait on elastomic's enrollment share and, when Sandcat agents
+  # are on, on the redops Caldera server — so those two are defined first.
+  order = %w[elastomic redops] & CFG['vms'].keys
+  (order + (CFG['vms'].keys - order)).each do |name|
+    vm = CFG['vms'][name]
+    next unless vm['enabled']
+
+    config.vm.define name, primary: vm['primary'] || false, autostart: true do |node|
+      node.vm.box = vm['box']
+      node.vm.box_version = CFG.dig('boxes', 'version')
+      node.vm.box_architecture = CFG.dig('boxes', 'architecture') if node.vm.respond_to?(:box_architecture=)
+      node.vm.box_url = vm['box_url'] if vm['box_url']
+      node.vm.hostname = vm['hostname']
+      node.vm.network :private_network, ip: vm['ip']
+      Array(vm['forwarded_ports']).each do |fp|
+        node.vm.network :forwarded_port, guest: fp['guest'], host: fp['host'], auto_correct: true
+      end
+
+      Olympus::Providers.configure_all(node, name, vm, CFG)
+      vm['os'] == 'windows' ? configure_windows(node, name, vm) : configure_linux(node, name, vm)
+    end
+  end
+
+  if ELASTOMIC['enabled']
+    config.trigger.after :up, :provision do |t|
+      t.only_on = 'elastomic'
+      t.info = "Kibana: https://#{ELASTOMIC['ip']}:5601  user: elastic  " \
+               "password: see deploy/.state/secrets.json (or `olympus creds`)"
+    end
+  end
+end

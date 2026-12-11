@@ -23,3 +23,17 @@ packer/output/*.box
 **.pwd
 **.pwi
 **.box
+# Olympus v2
+deploy/.state/
+deploy/config.local.yml
+detect/elastic-container/.env
+detect/elastic-container/kibana.yml
+ansible/inventories/generated/
+ansible/collections/
+datasets/out/
+packer/_iso/*
+!packer/_iso/.gitkeep
+packer/_output/*
+!packer/_output/.gitkeep
+__pycache__/
+*.pyc

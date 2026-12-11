@@ -1,0 +1,23 @@
+#cloud-config
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  storage:
+    layout:
+      name: lvm
+      sizing-policy: all
+  identity:
+    hostname: ${hostname}
+    username: vagrant
+    # "vagrant" — the standard, public Vagrant box password (not a secret).
+    password: "$6$olympuslab$pfXUNzr98T6Wtb569zfzV3J80CX.lD0LnFhUlZmMhCtLT/M/dNgo9ImS/LQyKlkIfMMZNGVVRrSAP48ElUUiR."
+  ssh:
+    install-server: true
+    allow-pw: true
+  packages: [curl, ca-certificates]
+  updates: security
+  late-commands:
+    - echo 'vagrant ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/vagrant
+    - chmod 0440 /target/etc/sudoers.d/vagrant

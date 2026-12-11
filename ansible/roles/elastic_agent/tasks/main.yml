@@ -1,0 +1,68 @@
+---
+- name: Elastic Agent | skip when the lab has no detection node
+  ansible.builtin.meta: end_role
+  when: not olympus.elastomic_enabled | default(true)
+
+- name: Elastic Agent | already enrolled?
+  ansible.builtin.command: /usr/bin/elastic-agent status
+  register: ea_status
+  changed_when: false
+  failed_when: false
+
+- name: Elastic Agent | enroll
+  when: ea_status.rc != 0
+  block:
+    - name: Elastic Agent | wait for the elastomic share
+      ansible.builtin.uri:
+        url: "{{ ea_share_url }}/enrollment.json"
+        return_content: true
+      register: ea_enrollment
+      until: ea_enrollment.status == 200
+      retries: "{{ ea_wait_retries }}"
+      delay: 10
+      no_log: true
+
+    - name: Elastic Agent | CA directory
+      ansible.builtin.file:
+        path: "{{ ea_ca_path | dirname }}"
+        state: directory
+        mode: "0755"
+
+    - name: Elastic Agent | fetch the lab CA
+      ansible.builtin.get_url:
+        url: "{{ ea_share_url }}/ca.crt"
+        dest: "{{ ea_ca_path }}"
+        mode: "0644"
+
+    - name: Elastic Agent | work directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: elastic-agent
+      register: ea_tmp
+
+    - name: Elastic Agent | download and unpack {{ ea_enrollment.json.stack_version }}
+      ansible.builtin.unarchive:
+        src: "{{ ea_artifacts }}/elastic-agent-{{ ea_enrollment.json.stack_version }}-linux-{{ ea_arch }}.tar.gz"
+        dest: "{{ ea_tmp.path }}"
+        remote_src: true
+
+    - name: Elastic Agent | install and enroll (TLS verified against the lab CA)
+      ansible.builtin.command:
+        argv:
+          - "{{ ea_tmp.path }}/elastic-agent-{{ ea_enrollment.json.stack_version }}-linux-{{ ea_arch }}/elastic-agent"
+          - install
+          - --non-interactive
+          - --url={{ ea_enrollment.json.fleet_url }}
+          - --enrollment-token={{ ea_enrollment.json.enrollment_token }}
+          - --certificate-authorities={{ ea_ca_path }}
+          - --tag=olympus
+          - --tag={{ olympus_vm }}
+      changed_when: true
+      no_log: true
+
+  always:
+    - name: Elastic Agent | clean up installer
+      ansible.builtin.file:
+        path: "{{ ea_tmp.path }}"
+        state: absent
+      when: ea_tmp.path is defined

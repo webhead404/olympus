@@ -1,50 +1,132 @@
-# Thremulation Station
+# Thremulation Station — Olympus
 
-<br>
-<p align="center">
-<img src="img/ts-logo.png" width="50%" alt="">
-</p>
-<br>
+<p align="center"><img src="img/ts-logo.png" width="40%" alt="Thremulation Station logo"></p>
 
-<h2 align="center"><b>Threat emulation and detection for your laptop</b></h2>
+<h3 align="center">Threat emulation and detection for your laptop — on Windows, macOS (Intel and Apple Silicon) and Linux</h3>
 
-<p align="center">
-   Collection of open source tools working together to enable a reasonably capable machine to serve as a local cyber range.
-</p>
+Olympus is a small, self-contained cyber range: emulate adversary behavior on victim VMs and watch
+the **Elastic Security 9.x** stack detect it. It is built as a modular, variable-driven framework, so
+adding software, defining a new use case, or generating a labeled telemetry dataset is a config change
+rather than a multi-file edit.
 
-<p align="center"><b>
-    <a href="https://thremulation.io">Thremulation.io</a> |
-    <a href="https://github.com/thremulation-station/thremulation-station">Github</a> |
-    <a href="https://twitter.com/thremulation">Twitter</a> |
-    <a href="https://join.slack.com/t/thremulation-station/shared_invite/zt-urwtghsh-GyJp8ENYQgtDQAP0JhcbRw">Slack</a>
-    <br /><br />
-</b></p>
+> Olympus v2 is a ground-up rebuild. The 2020-era tree (CentOS 7, Elastic 7.x, Windows 10 RTM,
+> VirtualBox-only, `stationctl`) is preserved under [`legacy/`](legacy/) for reference.
 
+## What you get
 
-<hr />
-<br>
-Thremulation Station is an approachable small-scale threat emulation and detection range. Use Prelude Operator to **emulate** threats, and the Elastic Endpoint Agent to **detect**.
+| VM | Default | Role |
+|----|---------|------|
+| **elastomic** | Ubuntu 24.04, 6 GB | Detection node: Elasticsearch, Kibana, Fleet Server and the Detection Engine as containers ([elastic-container](https://github.com/peasead/elastic-container), vendored in `detect/`), running *inside* this VM |
+| **windows11** | Windows 11 Enterprise eval, 4 GB | Victim: Sysmon, advanced audit policy, Elastic Agent + Elastic Defend, Atomic Red Team |
+| **rocky9** | Rocky Linux 9, 1.5 GB | Victim: nginx, Samba with decoy loot, Cockpit, Elastic Agent, Atomic Red Team |
+| ubuntu | off | Optional extra Linux victim |
+| redops | off | Optional MITRE Caldera 5.x server (Sandcat agents on the victims) |
 
-<br>
-<br>
+All of them sit on a private lab network (`192.168.56.0/24` by default). Victims enroll in Fleet
+without ever holding Elastic credentials: elastomic publishes only the lab CA and an enrollment
+token, and TLS is verified end to end.
 
-> **TL;DR** If you're ready to skip the reading and jump into things, head to the [Quickstart / Installation](https://docs.thremulation.io/quickstart/installation/) section.
+## Requirements
 
+**To deploy, a host needs only [Vagrant](https://developer.hashicorp.com/vagrant/install) and a hypervisor.**
+It doesn't need Ansible, WSL or Docker: Linux guests run Ansible themselves and Windows is provisioned
+with native PowerShell.
 
-## Project Goals
+| Host | Recommended provider | Alternatives |
+|------|----------------------|--------------|
+| Windows | VMware Workstation Pro (free for personal use) + `vagrant-vmware-desktop` | VirtualBox |
+| macOS, Apple Silicon | VMware Fusion (free for personal use) + `vagrant-vmware-desktop`, with native arm64 guests | Parallels (paid), QEMU (`vagrant-qemu`) |
+| macOS, Intel | VMware Fusion | VirtualBox |
+| Linux | VMware Workstation, or libvirt/KVM (`vagrant-libvirt`) | VirtualBox |
 
-Our goal are to provide a local environment that:
+The whole range needs about 12 GB of free RAM. The `linux-only` scenario runs in about 6 GB.
+Run `./olympus prereqs` (`.\olympus.ps1 prereqs` on Windows) to check your host and get the install
+commands for anything missing.
 
-1. Can operate on a laptop with a _minimum_ of 4 threads and 8G of RAM
-1. Supports the big 3 host operating systems (initial linux path is RHEL-based)
-1. Gives users a smooth path to execute threats and observe them with Elastic
+## Quick start
 
+```sh
+git clone https://github.com/webhead404/olympus && cd olympus
+./olympus prereqs
+
+# Option A: build the boxes yourself (Packer is the source of truth; see packer/README.md)
+./olympus build elastomic && ./olympus build rocky9 && ./olympus build windows11
+
+# Option B: try it without building any Linux boxes. Copy the example local config and point it at
+#           public boxes; the roles install whatever a stock box is missing.
+cp deploy/config.local.yml.example deploy/config.local.yml   # then uncomment the bento/* lines
+
+./olympus up                      # or: cd deploy && vagrant up
+./olympus creds                   # Kibana URL + generated elastic password
+```
+
+Open `https://192.168.56.10:5601`. Then run an attack and see it detected:
+
+```sh
+./olympus dataset run --technique T1059.001 --host windows11
+```
+
+The command runs the Atomic test on the victim and writes the telemetry Elastic captured to
+`datasets/out/`.
+
+## How it fits together
+
+```
+deploy/config.yml  ─┬─►  deploy/Vagrantfile (provider-abstracted: VMware-first)
+ (+ config.local)   │        ├─ Linux guests  ─► ansible_local ─► ansible/roles/*
+ (+ scenarios/*.yml)│        └─ Windows guest ─► windows/modules/*.ps1
+                    └─►  .state/resolved.json ─► ./olympus (scenarios, datasets, inventories)
+packer/  (HCL2)  ─► golden boxes: elastomic, ubuntu, rocky9, windows11 × {vmware, virtualbox, qemu} × {x86_64, aarch64}
+detect/          ─► Elastic 9.x compose stack, brought up inside elastomic at deploy time
+```
+
+* **Detect** (`detect/`): vendored [peasead/elastic-container](https://github.com/peasead/elastic-container)
+  with lab-network patches ([OLYMPUS-CHANGES.md](detect/elastic-container/OLYMPUS-CHANGES.md)).
+  To upgrade Elastic, change `versions.elastic` in one place.
+* **Build** (`packer/`): HCL2 templates. Packer bakes the slow, stable layer, and deploy time
+  handles the fast, variable layer plus enrollment. Secrets and tokens are never baked into a box.
+* **Deploy** (`deploy/`): a thin Vagrantfile, with providers in `deploy/providers/*.rb`. Every IP,
+  version, size and toggle comes from [`deploy/config.yml`](deploy/config.yml).
+* **Operate**: [scenarios](scenarios/README.md), [datasets](datasets/README.md), and the `olympus` CLI.
+
+## Everyday commands
+
+```sh
+./olympus up --scenario ransomware-sim      # bring up only what a scenario needs
+./olympus provision rocky9 --tags atomic_red_team
+./olympus scenario list | show <name> | render <name>
+./olympus detect status|stop|restart|clear  # the Elastic containers inside elastomic
+./olympus dataset run --scenario baseline
+./olympus destroy -f
+```
+
+The CLI needs only Python 3.9 or later, with no packages to install. Every command is also plain
+Vagrant: `cd deploy && OLYMPUS_SCENARIO=linux-only vagrant up`.
+
+## Secrets
+
+On the first `vagrant` run, Olympus generates the Elastic, Kibana, Caldera and decoy passwords into
+`deploy/.state/secrets.json`, which is gitignored and has mode 0600. Each guest receives only the
+secrets its roles need, and nothing sensitive is committed. Standalone Ansible runs use
+ansible-vault (see `ansible/playbooks/group_vars/vault.yml.example`). Victims use the public
+`vagrant`/`vagrant` box account. That is a Vagrant convention for boxes on a host-only network, not
+a secret.
+
+## Extending
+
+* **Add a tool**: add a role (Linux) or a module (Windows), then list it on a VM in
+  `config.yml`. See [CONTRIBUTING.md](CONTRIBUTING.md#extending-olympus).
+* **Add a use case**: add a file to `scenarios/`.
+* **Add detections**: drop NDJSON rule exports into `detect/rules/`.
 
 ## Disclaimer
 
-Thremulation Station is a great environment to experiment and learn security techniques, but should not be 
-considered a full-featured malware sandbox. _Know what you're doing, break it, you buy it._
+Olympus runs real attack techniques. Keep it on a host-only network and don't treat it as a malware
+sandbox. *If you break it, you bought it.*
 
-## Getting Started
+## Credits
 
-Ready to jump into things? Head over to the documentation at [docs.thremulation.io](https://docs.thremulation.io)!
+Elastic stack containers: [peasead/elastic-container](https://github.com/peasead/elastic-container) (Apache-2.0).
+Emulation: [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) and [MITRE Caldera](https://github.com/mitre/caldera).
+Dataset format: [OTRF Security-Datasets](https://github.com/OTRF/Security-Datasets).
+Design references: GOAD, Ludus, DetectionLab.

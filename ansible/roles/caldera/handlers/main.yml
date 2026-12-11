@@ -1,0 +1,6 @@
+---
+- name: Restart caldera
+  ansible.builtin.systemd:
+    name: caldera
+    state: restarted
+    daemon_reload: true

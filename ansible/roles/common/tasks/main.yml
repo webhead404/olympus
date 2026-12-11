@@ -1,0 +1,81 @@
+---
+- name: Common | refresh apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts.os_family == 'Debian'
+
+- name: Common | enable EPEL (EL)
+  ansible.builtin.dnf:
+    name: epel-release
+    state: present
+  when: ansible_facts.os_family == 'RedHat'
+
+- name: Common | install base packages
+  ansible.builtin.package:
+    name: "{{ common_packages_all + common_packages_family[ansible_facts.os_family] | default([]) }}"
+    state: present
+
+- name: Common | set timezone
+  community.general.timezone:
+    name: "{{ common_timezone }}"
+
+- name: Common | enable time sync
+  ansible.builtin.service:
+    name: "{{ 'chrony' if ansible_facts.os_family == 'Debian' else 'chronyd' }}"
+    state: started
+    enabled: true
+
+- name: Common | lab hosts in /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} OLYMPUS LAB HOSTS"
+    block: |
+      {% for name, h in (olympus.hosts | default({})).items() %}
+      {{ h.ip }} {{ h.hostname }}.{{ olympus.lab.domain }} {{ h.hostname }}
+      {% endfor %}
+  when: olympus.hosts | default({}) | length > 0
+
+- name: Common | firewall (EL)
+  when: ansible_facts.os_family == 'RedHat'
+  block:
+    - name: Common | start firewalld
+      ansible.builtin.service:
+        name: firewalld
+        state: started
+        enabled: true
+
+    - name: Common | trust lab network (firewalld)
+      ansible.posix.firewalld:
+        zone: trusted
+        source: "{{ olympus.lab.network_cidr }}"
+        permanent: true
+        immediate: true
+        state: enabled
+      when: common_trust_lab_network
+
+- name: Common | firewall (Debian)
+  when: ansible_facts.os_family == 'Debian'
+  block:
+    - name: Common | allow SSH (ufw)
+      community.general.ufw:
+        rule: allow
+        name: OpenSSH
+
+    - name: Common | trust lab network (ufw)
+      community.general.ufw:
+        rule: allow
+        from_ip: "{{ olympus.lab.network_cidr }}"
+      when: common_trust_lab_network
+
+    - name: Common | enable ufw
+      community.general.ufw:
+        state: enabled
+
+- name: Common | lab banner
+  ansible.builtin.copy:
+    dest: /etc/motd
+    mode: "0644"
+    content: |
+      {{ olympus.lab.name }} :: {{ olympus_vm }} :: roles: {{ olympus_roles | default([]) | join(', ') }}
+      Lab system for threat emulation. Expect hostile activity on this host.

@@ -1,0 +1,51 @@
+# Deploy — Vagrant, provider-abstracted
+
+```sh
+cd deploy
+vagrant up                                    # every VM with enabled: true in config.yml
+OLYMPUS_SCENARIO=linux-only vagrant up        # layer scenarios/linux-only.yml over the config
+OLYMPUS_TAGS=sysmon vagrant provision windows11
+vagrant up --provider virtualbox              # override provider auto-selection
+```
+
+## Files
+
+| File | Purpose |
+|------|---------|
+| `config.yml` | The variable surface: network, VMs and their roles/modules, versions, sources, detection settings. |
+| `config.local.yml` | Your overrides, gitignored. Start from `config.local.yml.example`. |
+| `Vagrantfile` | Kept thin: it defines VMs from the config and wires up provisioning. |
+| `lib/olympus_config.rb` | The single resolver. It merges config, local config and scenario, validates the result, generates secrets, and picks the provider. |
+| `providers/*.rb` | One file per hypervisor. Every provider is configured on every VM, and Vagrant applies the one in use. |
+| `scripts/bootstrap-ansible.sh` | Pinned `ansible-core` in a venv inside each Linux guest. Boxes built by Olympus already have it baked in. |
+| `.state/` | Generated and gitignored: `secrets.json` (mode 0600) and `resolved.json`, which the CLI reads. |
+
+## Provider selection (`provider.default: auto`)
+
+1. `VAGRANT_DEFAULT_PROVIDER` or `--provider` always win.
+2. VMware (`vagrant-vmware-desktop`), when installed. This is the recommended choice on every host OS.
+3. Parallels on Apple Silicon, when `vagrant-parallels` is installed.
+4. libvirt on Linux, when `vagrant-libvirt` is installed.
+5. QEMU on Apple Silicon, when `vagrant-qemu` is installed.
+6. VirtualBox, the x86 fallback that needs no plugin.
+
+Boxes are consumed with `box_architecture: auto`, so Apple Silicon hosts pull arm64 boxes natively.
+A guest that has no arm64 box falls back to x86 emulation, which is much slower. Plan your
+scenarios around which guests run natively.
+
+## Bring-up order
+
+Vagrant starts elastomic first, then redops, then the victims. Victims wait up to 15 minutes for
+elastomic's enrollment share at `http://<elastomic>:8088/`, which serves only `ca.crt` and
+`enrollment.json`. When `caldera_agent` is on, they also wait for the Caldera server on redops.
+
+## Provider notes
+
+* **VMware:** needs `vagrant plugin install vagrant-vmware-desktop` and the
+  [Vagrant VMware Utility](https://developer.hashicorp.com/vagrant/install/vmware).
+* **libvirt / QEMU:** the repo is synced with rsync. Run `vagrant rsync` after you edit roles.
+  `vagrant-qemu` doesn't configure private networks, so `providers/qemu.rb` attaches a shared
+  multicast NIC with a fixed MAC to each VM, and `scripts/qemu-lab-nic.sh` assigns it the VM's
+  `ip`. This applies to Linux guests only, since there is no QEMU Windows box.
+* **Hyper-V** isn't supported, because it has no host-only networking for Vagrant. On Windows hosts
+  where Hyper-V is enabled, VMware and VirtualBox run on the Windows Hypervisor Platform.

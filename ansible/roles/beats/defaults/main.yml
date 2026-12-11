@@ -1,0 +1,11 @@
+---
+# Optional and off by default: Elastic Agent already ships these signals. Kept for labs that want
+# to compare Beats-era telemetry. Needs an Elasticsearch API key (create one in Kibana, keep it in
+# ansible-vault or pass via scenario vars) — Beats never get the elastic superuser password.
+beats_enabled: [filebeat, auditbeat]
+beats_version: "{{ olympus.versions.elastic }}"
+beats_es_hosts: ["https://{{ olympus.elastomic_ip }}:9200"]
+beats_api_key: "{{ olympus.vars.beats_api_key | default('') }}"
+beats_ca_path: /etc/olympus/elastic-ca.crt
+beats_share_url: "http://{{ olympus.elastomic_ip }}:{{ olympus.detect.share_port }}"
+beats_filebeat_modules: [system, nginx]

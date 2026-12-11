@@ -1,0 +1,3 @@
+.vagrant/
+.state/
+config.local.yml

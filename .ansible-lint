@@ -1,0 +1,14 @@
+---
+profile: production
+project_dir: ansible
+exclude_paths:
+  - legacy/
+  - .github/
+  - packer/
+  - detect/
+  - scenarios/
+  - deploy/
+  - datasets/
+  - ansible/playbooks/group_vars/vault.yml.example
+skip_list:
+  - var-naming[no-role-prefix]   # roles share the lab-wide `olympus*` contract on purpose

@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: elastomic_stack
+  author: olympus
+  description: Runs the vendored elastic-container stack and reconciles Fleet for the lab
+  license: Apache-2.0
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+dependencies: []

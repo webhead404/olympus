@@ -1,0 +1,12 @@
+# Ransomware precursor + impact behaviors on Windows, with Defender out of the way so the
+# behaviors actually execute and Elastic Defend/rules are what you are measuring.
+name: ransomware-sim
+description: Shadow-copy deletion, WMI execution and encryption-for-impact on Windows 11.
+hosts: [elastomic, windows11, rocky9]
+roles_enabled: [common, docker, elastomic_stack, victim_services, elastic_agent, atomic_red_team,
+                windows_hardening, windows_audit_policy, sysmon, elastic_agent_enroll]
+versions:
+  elastic: 9.5.7
+vars:
+  defender_mode: disabled
+atomic_techniques: [T1486, T1490, T1047]

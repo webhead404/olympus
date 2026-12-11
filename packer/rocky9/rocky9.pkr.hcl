@@ -1,0 +1,164 @@
+# Rocky Linux 9 victim box (replaces the EOL CentOS 7 victim).
+#
+#   packer init .
+#   packer build -var-file=../common/olympus.pkrvars.hcl -only='vmware-iso.rocky9' .
+
+packer {
+  required_version = ">= 1.10.0"
+  required_plugins {
+    vmware     = { source = "github.com/hashicorp/vmware", version = ">= 1.1.0" }
+    virtualbox = { source = "github.com/hashicorp/virtualbox", version = ">= 1.1.1" }
+    qemu       = { source = "github.com/hashicorp/qemu", version = ">= 1.1.0" }
+    ansible    = { source = "github.com/hashicorp/ansible", version = ">= 1.1.1" }
+    vagrant    = { source = "github.com/hashicorp/vagrant", version = ">= 1.1.4" }
+  }
+}
+
+locals {
+  arm       = var.arch == "aarch64"
+  iso_base  = "https://download.rockylinux.org/pub/rocky/${var.rocky_major}/isos/${var.arch}"
+  iso_url   = "${local.iso_base}/Rocky-${var.rocky_major}-latest-${var.arch}-boot.iso"
+  checksum  = "file:${local.iso_base}/CHECKSUM"
+  box_name  = "olympus-rocky9-${var.arch}"
+  repo_root = "${path.root}/../.."
+  disk_mb   = 40960
+  ssh       = { username = "vagrant", password = "vagrant", timeout = "60m" }
+
+  http_content = {
+    "/ks.cfg" = templatefile("${path.root}/http/ks.pkrtpl", { major = var.rocky_major, arch = var.arch })
+  }
+  # EFI GRUB: select "Install", edit, append the kickstart, boot.
+  boot_command = [
+    "<up>e<wait>",
+    "<down><down><end> inst.text inst.ks=http://{{ .HTTPIP }}:{{ .HTTPPort }}/ks.cfg",
+    "<leftCtrlOn>x<leftCtrlOff>"
+  ]
+  sudo = "echo vagrant | {{ .Vars }} sudo -S -E bash '{{ .Path }}'"
+}
+
+source "vmware-iso" "rocky9" {
+  vm_name              = local.box_name
+  guest_os_type        = local.arm ? "arm-rhel9-64" : "rhel9-64"
+  version              = 20
+  firmware             = "efi"
+  iso_url              = local.iso_url
+  iso_checksum         = local.checksum
+  cpus                 = var.cpus
+  memory               = var.memory
+  disk_size            = local.disk_mb
+  disk_adapter_type    = "nvme"
+  network_adapter_type = "vmxnet3"
+  usb                  = true
+  vmx_data             = local.arm ? { "usb_xhci.present" = "TRUE" } : {}
+  headless             = var.headless
+  http_content         = local.http_content
+  boot_wait            = "5s"
+  boot_command         = local.boot_command
+  ssh_username         = local.ssh.username
+  ssh_password         = local.ssh.password
+  ssh_timeout          = local.ssh.timeout
+  shutdown_command     = "echo vagrant | sudo -S shutdown -P now"
+}
+
+source "virtualbox-iso" "rocky9" {
+  vm_name              = local.box_name
+  guest_os_type        = local.arm ? "RedHat9_arm64" : "RedHat9_64"
+  firmware             = "efi"
+  iso_url              = local.iso_url
+  iso_checksum         = local.checksum
+  cpus                 = var.cpus
+  memory               = var.memory
+  disk_size            = local.disk_mb
+  hard_drive_interface = "sata"
+  guest_additions_mode = "upload"
+  guest_additions_path = "/home/vagrant/VBoxGuestAdditions.iso"
+  headless             = var.headless
+  http_content         = local.http_content
+  boot_wait            = "5s"
+  boot_command         = local.boot_command
+  ssh_username         = local.ssh.username
+  ssh_password         = local.ssh.password
+  ssh_timeout          = local.ssh.timeout
+  shutdown_command     = "echo vagrant | sudo -S shutdown -P now"
+}
+
+source "qemu" "rocky9" {
+  vm_name           = "${local.box_name}.qcow2"
+  qemu_binary       = local.arm ? "qemu-system-aarch64" : "qemu-system-x86_64"
+  machine_type      = local.arm ? "virt" : "q35"
+  cpu_model         = var.qemu_accelerator == "tcg" ? "max" : "host"
+  accelerator       = var.qemu_accelerator
+  efi_boot          = true
+  efi_firmware_code = local.arm ? var.qemu_efi_aarch64 : null
+  iso_url           = local.iso_url
+  iso_checksum      = local.checksum
+  cpus              = var.cpus
+  memory            = var.memory
+  disk_size         = "${local.disk_mb}M"
+  format            = "qcow2"
+  disk_interface    = "virtio"
+  net_device        = "virtio-net"
+  headless          = var.headless
+  http_content      = local.http_content
+  boot_wait         = "5s"
+  boot_command      = local.boot_command
+  ssh_username      = local.ssh.username
+  ssh_password      = local.ssh.password
+  ssh_timeout       = local.ssh.timeout
+  shutdown_command  = "echo vagrant | sudo -S shutdown -P now"
+}
+
+build {
+  name    = "rocky9"
+  sources = ["source.vmware-iso.rocky9", "source.virtualbox-iso.rocky9", "source.qemu.rocky9"]
+
+  provisioner "shell" {
+    execute_command = local.sudo
+    inline          = ["dnf -y -q update", "dnf -y -q install epel-release"]
+  }
+
+  # Reboot onto the updated kernel so guest additions build against the kernel the box ships with.
+  provisioner "shell" {
+    execute_command   = local.sudo
+    inline            = ["systemctl reboot"]
+    expect_disconnect = true
+  }
+
+  provisioner "shell" {
+    pause_before    = "30s"
+    execute_command = local.sudo
+    scripts = [
+      "${local.repo_root}/packer/common/scripts/linux/vagrant.sh",
+      "${local.repo_root}/packer/common/scripts/linux/guest-tools.sh",
+    ]
+  }
+
+  provisioner "file" {
+    source      = "${local.repo_root}/ansible/requirements.yml"
+    destination = "/tmp/olympus-requirements.yml"
+  }
+  provisioner "shell" {
+    execute_command  = local.sudo
+    script           = "${local.repo_root}/deploy/scripts/bootstrap-ansible.sh"
+    environment_vars = ["OLYMPUS_ANSIBLE_REQUIREMENTS=/tmp/olympus-requirements.yml"]
+  }
+
+  provisioner "ansible" {
+    playbook_file    = "${local.repo_root}/ansible/playbooks/bake.yml"
+    galaxy_file      = "${local.repo_root}/ansible/requirements.yml"
+    user             = "vagrant"
+    use_proxy        = false
+    extra_arguments  = ["--extra-vars", "{\"olympus_bake_roles\": [\"common\"]}"]
+    ansible_env_vars = ["ANSIBLE_CONFIG=${local.repo_root}/ansible/ansible.cfg", "ANSIBLE_HOST_KEY_CHECKING=False"]
+  }
+
+  provisioner "shell" {
+    execute_command = local.sudo
+    script          = "${local.repo_root}/packer/common/scripts/linux/cleanup.sh"
+  }
+
+  post-processor "vagrant" {
+    output            = "${var.output_dir}/{{ .Provider }}-${local.box_name}-${var.box_version}.box"
+    compression_level = 6
+  }
+}

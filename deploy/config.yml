@@ -1,0 +1,132 @@
+# Olympus — the single variable surface for a deploy.
+#
+# Everything the Vagrantfile, the Ansible roles and the Windows modules need comes from here,
+# merged in this order (later wins):
+#   1. deploy/config.yml                 (this file, committed defaults)
+#   2. deploy/config.local.yml           (your machine, gitignored — see config.local.yml.example)
+#   3. scenarios/<name>.yml              (when OLYMPUS_SCENARIO=<name> or `olympus up --scenario <name>`)
+# Secrets are never set here: they are generated on first `vagrant` run into deploy/.state/secrets.json.
+
+lab:
+  name: olympus
+  # Host-only / private network the whole range lives on. VM IPs below must sit inside it.
+  network_cidr: 192.168.56.0/24
+  domain: olympus.lab
+  timezone: UTC
+
+provider:
+  # auto | vmware_desktop | virtualbox | libvirt | qemu | parallels
+  # auto picks: VMware (if vagrant-vmware-desktop is installed) → Parallels (Apple Silicon, if installed)
+  #             → libvirt (Linux, if installed) → VirtualBox (x86) → QEMU (Apple Silicon fallback).
+  # VAGRANT_DEFAULT_PROVIDER or `vagrant up --provider X` still override this.
+  default: auto
+  linked_clones: true
+  headless: true
+
+# Versions are variables, not literals, so the next EOL cliff is a one-line change.
+versions:
+  elastic: 9.5.7            # STACK_VERSION for the containerized stack and the victim agents
+  caldera: 5.3.0
+  powershell: 7.6.11        # Linux victims (Invoke-AtomicRedTeam needs pwsh)
+  nodejs: "22"              # Caldera's magma UI build
+  invoke_atomicredteam: master
+  atomics: master
+
+sources:
+  elastic_container_upstream: https://github.com/peasead/elastic-container   # informational; vendored in detect/
+  atomic_red_team_repo: https://github.com/redcanaryco/atomic-red-team
+  invoke_atomicredteam_repo: https://github.com/redcanaryco/invoke-atomicredteam
+  caldera_repo: https://github.com/mitre/caldera
+  sysmon_url: https://download.sysinternals.com/files/Sysmon.zip
+  sysmon_config_url: https://raw.githubusercontent.com/olafhartong/sysmon-modular/master/sysmonconfig.xml
+  elastic_artifacts: https://artifacts.elastic.co/downloads/beats/elastic-agent
+
+# Boxes. Default names are what `olympus build` produces locally (Packer is the source of truth).
+# To skip building, point a VM at a public box in config.local.yml (e.g. bento/ubuntu-24.04);
+# Linux roles are idempotent, so a stock box just provisions more at `up` time.
+boxes:
+  version: ">= 0"
+  architecture: auto        # auto lets Vagrant pick the box matching the host CPU (arm64 on Apple Silicon)
+
+detect:
+  # Elastic stack sizing inside the elastomic VM (MEM_LIMIT per container, bytes).
+  container_mem_limit: 2147483648
+  license: basic            # basic | trial
+  enable_prebuilt_rules:
+    linux: true
+    windows: true
+    macos: false
+  agent_policy_name: Endpoint Policy
+  # Fleet integrations added to the victims' agent policy (Elastic Defend is always added).
+  integrations: [windows]
+  # Unauthenticated HTTP share on the lab network that publishes the CA cert and the
+  # enrollment token so victims never hold Elastic credentials.
+  share_port: 8088
+
+vms:
+  elastomic:
+    enabled: true
+    os: linux
+    box: olympus/elastomic
+    hostname: elastomic
+    ip: 192.168.56.10
+    memory: 6144
+    cpus: 4
+    primary: true
+    forwarded_ports:
+      - { guest: 5601, host: 5601 }
+    roles: [common, docker, elastomic_stack]
+
+  windows11:
+    enabled: true
+    os: windows
+    box: olympus/windows11
+    hostname: windows11
+    ip: 192.168.56.11
+    memory: 4096
+    cpus: 2
+    forwarded_ports:
+      - { guest: 3389, host: 33389 }
+    # Windows guests are provisioned by native PowerShell modules (windows/modules/*.ps1).
+    modules: [windows_hardening, windows_audit_policy, sysmon, elastic_agent_enroll, atomic_red_team]
+
+  rocky9:
+    enabled: true
+    os: linux
+    box: olympus/rocky9
+    hostname: rocky9
+    ip: 192.168.56.12
+    memory: 1536
+    cpus: 1
+    forwarded_ports: []
+    roles: [common, victim_services, elastic_agent, atomic_red_team]
+
+  ubuntu:
+    enabled: false
+    os: linux
+    box: olympus/ubuntu
+    hostname: ubuntu
+    ip: 192.168.56.13
+    memory: 1536
+    cpus: 1
+    forwarded_ports: []
+    roles: [common, victim_services, elastic_agent, atomic_red_team]
+
+  redops:
+    enabled: false
+    os: linux
+    box: olympus/ubuntu
+    hostname: redops
+    ip: 192.168.56.20
+    memory: 3072
+    cpus: 2
+    forwarded_ports:
+      - { guest: 8888, host: 8888 }
+    roles: [common, caldera]
+
+# Free-form variables handed to every Ansible play and Windows module (scenarios override these).
+vars:
+  defender_mode: exclusions      # enabled | exclusions | disabled  (Windows victims)
+  decoy_data: true               # plant fake loot on victim_services hosts
+  caldera_agent: false           # deploy a Sandcat agent on victims (needs redops enabled)
+  atomic_techniques: []          # used by the dataset runner when a scenario names none
