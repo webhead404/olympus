@@ -22,8 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         box:
-          - {dir: ubuntu, vars: "-var flavor=ubuntu", name: ubuntu}
-          - {dir: ubuntu, vars: "-var flavor=elastomic", name: elastomic}
+          - {dir: rocky9, vars: "-var flavor=elastomic", name: elastomic}
           - {dir: rocky9, vars: "", name: rocky9}
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +57,7 @@ jobs:
       max-parallel: 1
       matrix:
         provider: [vmware-iso, virtualbox-iso]
-        box: [windows11, rocky9, ubuntu]
+        box: [windows11, rocky9]
     steps:
       - uses: actions/checkout@v4
       - name: build

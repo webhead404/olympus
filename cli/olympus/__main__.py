@@ -17,8 +17,7 @@ from .core import (ANSIBLE, PACKER, REPO, OlympusError, enabled_vms, host_arch, 
 
 # box name -> (packer dir, extra -var args)
 BOXES = {
-    "elastomic": ("rocky9", ["-var", "flavor=elastomic"]),   # Rocky is the default base; ubuntu stays optional
-    "ubuntu": ("ubuntu", ["-var", "flavor=ubuntu"]),
+    "elastomic": ("rocky9", ["-var", "flavor=elastomic"]),
     "rocky9": ("rocky9", []),
     "windows11": ("windows11", []),
 }

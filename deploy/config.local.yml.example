@@ -9,7 +9,6 @@
 # vms:
 #   elastomic: { box: bento/ubuntu-24.04 }   # roles install Docker etc. at deploy time
 #   rocky9:    { box: bento/rockylinux-9 }
-#   ubuntu:    { box: bento/ubuntu-24.04 }
 #   redops:    { box: bento/ubuntu-24.04 }
 
 # Give the detection node more room on a big workstation:
@@ -24,5 +23,4 @@
 #   elastomic: { ip: 10.66.0.10 }
 #   windows11: { ip: 10.66.0.11 }
 #   rocky9:    { ip: 10.66.0.12 }
-#   ubuntu:    { ip: 10.66.0.13 }
 #   redops:    { ip: 10.66.0.20 }

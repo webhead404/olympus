@@ -19,7 +19,6 @@ rather than a multi-file edit.
 | **elastomic** | Rocky Linux 9, 6 GB | Detection node: Elasticsearch, Kibana, Fleet Server and the Detection Engine as containers ([elastic-container](https://github.com/peasead/elastic-container), vendored in `detect/`), running *inside* this VM |
 | **windows11** | Windows 11 Enterprise eval, 4 GB | Victim: Sysmon, advanced audit policy, Elastic Agent + Elastic Defend, Atomic Red Team |
 | **rocky9** | Rocky Linux 9, 1.5 GB | Victim: nginx, Samba with decoy loot, Cockpit, Elastic Agent, Atomic Red Team |
-| ubuntu | off | Optional extra Linux victim |
 | redops | off | Optional MITRE Caldera 5.x server (Sandcat agents on the victims) |
 
 All of them sit on a private lab network (`192.168.56.0/24` by default). Victims enroll in Fleet
@@ -76,7 +75,7 @@ deploy/config.yml  ─┬─►  deploy/Vagrantfile (provider-abstracted: VMware
  (+ config.local)   │        ├─ Linux guests  ─► ansible_local ─► ansible/roles/*
  (+ scenarios/*.yml)│        └─ Windows guest ─► windows/modules/*.ps1
                     └─►  .state/resolved.json ─► ./olympus (scenarios, datasets, inventories)
-packer/  (HCL2)  ─► golden boxes: elastomic, ubuntu, rocky9, windows11 × {vmware, virtualbox, qemu} × {x86_64, aarch64}
+packer/  (HCL2)  ─► golden boxes: elastomic, rocky9, windows11 × {vmware, virtualbox, qemu} × {x86_64, aarch64}
 detect/          ─► Elastic 9.x compose stack, brought up inside elastomic at deploy time
 ```
 

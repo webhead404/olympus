@@ -101,21 +101,10 @@ vms:
     forwarded_ports: []
     roles: [common, victim_services, elastic_agent, atomic_red_team]
 
-  ubuntu:
-    enabled: false
-    os: linux
-    box: olympus/ubuntu
-    hostname: ubuntu
-    ip: 192.168.56.13
-    memory: 1536
-    cpus: 1
-    forwarded_ports: []
-    roles: [common, victim_services, elastic_agent, atomic_red_team]
-
   redops:
     enabled: false
     os: linux
-    box: olympus/ubuntu
+    box: olympus/rocky9
     hostname: redops
     ip: 192.168.56.20
     memory: 3072

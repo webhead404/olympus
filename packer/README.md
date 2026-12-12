@@ -7,7 +7,6 @@ directory doesn't use.
 | Box (`olympus build <box>`) | Directory | Sources | Arch |
 |-----------------------------|-----------|---------|------|
 | `elastomic` | `rocky9/` with `-var flavor=elastomic` (Rocky is the default base; tested end to end) | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
-| `ubuntu` | `ubuntu/` (optional; the autoinstall can stall in `apt-get update` on some NATs: see the mirror/IPv4 settings in `http/user-data.pkrtpl`) | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
 | `rocky9` | `rocky9/` | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
 | `windows11` | `windows11/` | vmware-iso, virtualbox-iso | x86_64, aarch64 (VMware Fusion) |
 
@@ -41,9 +40,8 @@ vagrant box add --name olympus/rocky9 --provider vmware_desktop --architecture a
   shared folders are not needed.
 * **arm64:** pass `-var arch=aarch64`. QEMU on macOS needs `-var qemu_accelerator=hvf` and
   `-var qemu_efi_aarch64=/opt/homebrew/share/qemu/edk2-aarch64-code.fd`.
-* **ISOs and checksums:** Ubuntu and Rocky verify against the vendors' published `SHA256SUMS` and
-  `CHECKSUM` files. Rocky follows the `Rocky-9-latest` boot ISO. Ubuntu is pinned with
-  `ubuntu_version`.
+* **ISOs and checksums:** Rocky verifies against the vendor's published `CHECKSUM` file and follows
+  the `Rocky-9-latest` boot ISO.
 
 ### Windows 11
 

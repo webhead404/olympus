@@ -38,7 +38,7 @@ jobs:
       - name: validate every box x arch
         run: |
           set -e
-          for d in ubuntu rocky9 windows11; do
+          for d in rocky9 windows11; do
             (cd packer/$d && packer init .)
             for arch in x86_64 aarch64; do
               extra=""
@@ -46,7 +46,7 @@ jobs:
               (cd packer/$d && packer validate -var-file=../common/olympus.pkrvars.hcl -var arch=$arch $extra .)
             done
           done
-          (cd packer/ubuntu && packer validate -var-file=../common/olympus.pkrvars.hcl -var flavor=elastomic .)
+          (cd packer/rocky9 && packer validate -var-file=../common/olympus.pkrvars.hcl -var flavor=elastomic .)
 
   shell-powershell:
     runs-on: ubuntu-24.04
