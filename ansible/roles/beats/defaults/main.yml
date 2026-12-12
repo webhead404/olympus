@@ -8,4 +8,8 @@ beats_es_hosts: ["https://{{ olympus.elastomic_ip }}:9200"]
 beats_api_key: "{{ olympus.vars.beats_api_key | default('') }}"
 beats_ca_path: /etc/olympus/elastic-ca.crt
 beats_share_url: "http://{{ olympus.elastomic_ip }}:{{ olympus.detect.share_port }}"
-beats_filebeat_modules: [system, nginx]
+# module -> filesets to enable (Filebeat 9 ships every fileset disabled, and a module with none enabled
+# stops Filebeat from starting).
+beats_filebeat_modules:
+  system: [syslog, auth]
+  nginx: [access, error]

@@ -44,10 +44,18 @@
   loop: "{{ beats_enabled }}"
   no_log: true
 
-- name: Beats | enable Filebeat modules
-  ansible.builtin.command: filebeat modules enable {{ beats_filebeat_modules | join(' ') }}
-  register: beats_mods
-  changed_when: "'Enabled' in beats_mods.stdout"
+- name: Beats | configure Filebeat modules
+  ansible.builtin.copy:
+    dest: /etc/filebeat/modules.d/{{ item.key }}.yml
+    content: |
+      # Managed by Olympus (beats role)
+      - module: {{ item.key }}
+      {% for fs in item.value %}
+        {{ fs }}:
+          enabled: true
+      {% endfor %}
+    mode: "0644"
+  loop: "{{ beats_filebeat_modules | dict2items }}"
   when: "'filebeat' in beats_enabled"
 
 - name: Beats | start
