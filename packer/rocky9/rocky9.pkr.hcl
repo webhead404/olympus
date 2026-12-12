@@ -10,7 +10,7 @@ packer {
     virtualbox = { source = "github.com/hashicorp/virtualbox", version = ">= 1.1.1" }
     qemu       = { source = "github.com/hashicorp/qemu", version = ">= 1.1.0" }
     ansible    = { source = "github.com/hashicorp/ansible", version = ">= 1.1.6" }
-    vagrant    = { source = "github.com/hashicorp/vagrant", version = ">= 1.1.4" }
+    vagrant    = { source = "github.com/hashicorp/vagrant", version = ">= 1.1.7" }
   }
 }
 

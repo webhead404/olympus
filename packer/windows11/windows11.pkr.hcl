@@ -10,7 +10,7 @@ packer {
   required_plugins {
     vmware     = { source = "github.com/hashicorp/vmware", version = ">= 1.1.0" }
     virtualbox = { source = "github.com/hashicorp/virtualbox", version = ">= 1.1.1" }
-    vagrant    = { source = "github.com/hashicorp/vagrant", version = ">= 1.1.4" }
+    vagrant    = { source = "github.com/hashicorp/vagrant", version = ">= 1.1.7" }
   }
 }
 
