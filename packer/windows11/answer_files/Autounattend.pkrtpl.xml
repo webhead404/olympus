@@ -47,6 +47,8 @@
       </ImageInstall>
       <UserData>
         <AcceptEula>true</AcceptEula>
+        <!-- No key: the Evaluation edition needs none. Without this element 24H2 Setup stops on the Product key page. -->
+        <ProductKey><WillShowUI>Never</WillShowUI></ProductKey>
         <FullName>vagrant</FullName>
         <Organization>olympus</Organization>
       </UserData>

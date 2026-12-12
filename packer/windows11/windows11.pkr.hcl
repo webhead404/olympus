@@ -26,7 +26,7 @@ locals {
   }
   # Windows' EFI loader asks for a key press to boot from DVD.
   boot_command  = ["<spacebar><wait1s><spacebar><wait1s><spacebar>"]
-  winrm_timeout = "4h"
+  winrm_timeout = "50m"
 }
 
 source "vmware-iso" "windows11" {
@@ -69,7 +69,7 @@ source "virtualbox-iso" "windows11" {
   firmware             = "efi"
   iso_url              = var.iso_url
   iso_checksum         = var.iso_checksum
-  iso_interface        = "sata"
+  iso_interface        = "ide"
   cpus                 = var.cpus
   memory               = var.memory
   disk_size            = var.disk_size
@@ -96,7 +96,9 @@ build {
   sources = ["source.vmware-iso.windows11", "source.virtualbox-iso.windows11"]
 
   provisioner "powershell" {
-    scripts = ["${path.root}/scripts/guest-tools.ps1"]
+    elevated_user     = "vagrant"
+    elevated_password = "vagrant"
+    scripts           = ["${path.root}/scripts/guest-tools.ps1"]
   }
 
   provisioner "windows-restart" {
@@ -104,8 +106,10 @@ build {
   }
 
   provisioner "powershell" {
-    environment_vars = ["OLYMPUS_WINDOWS_UPDATE=${var.windows_update}"]
-    scripts          = ["${path.root}/scripts/windows-update.ps1"]
+    elevated_user     = "vagrant"
+    elevated_password = "vagrant"
+    environment_vars  = ["OLYMPUS_WINDOWS_UPDATE=${var.windows_update}"]
+    scripts           = ["${path.root}/scripts/windows-update.ps1"]
   }
 
   provisioner "windows-restart" {
@@ -113,6 +117,8 @@ build {
   }
 
   provisioner "powershell" {
+    elevated_user     = "vagrant"
+    elevated_password = "vagrant"
     scripts = [
       "${path.root}/scripts/base-settings.ps1",
       "${path.root}/scripts/cleanup.ps1",

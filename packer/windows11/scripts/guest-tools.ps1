@@ -16,8 +16,10 @@ switch ($env:PACKER_BUILDER_TYPE) {
     $iso = 'C:\Windows\Temp\VBoxGuestAdditions.iso'
     $mount = Mount-DiskImage -ImagePath $iso -PassThru
     $drive = ($mount | Get-Volume).DriveLetter
+    # certutil rather than Import-Certificate: the latter is denied over WinRM even when elevated.
     Get-ChildItem "$($drive):\cert\vbox*.cer" | ForEach-Object {
-      Import-Certificate -FilePath $_.FullName -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+      certutil.exe -f -addstore TrustedPublisher $_.FullName | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "certutil failed for $($_.Name): $LASTEXITCODE" }
     }
     $exe = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'VBoxWindowsAdditions-arm64.exe' } else { 'VBoxWindowsAdditions-amd64.exe' }
     Start-Process -Wait -FilePath "$($drive):\$exe" -ArgumentList '/S'
