@@ -38,7 +38,7 @@ sources:
   invoke_atomicredteam_repo: https://github.com/redcanaryco/invoke-atomicredteam
   caldera_repo: https://github.com/mitre/caldera
   sysmon_url: https://download.sysinternals.com/files/Sysmon.zip
-  sysmon_config_url: https://raw.githubusercontent.com/olafhartong/sysmon-modular/master/sysmonconfig.xml
+  sysmon_config_url: https://raw.githubusercontent.com/SwiftOnSecurity/sysmon-config/master/sysmonconfig-export.xml
   elastic_artifacts: https://artifacts.elastic.co/downloads/beats/elastic-agent
 
 # Boxes. Default names are what `olympus build` produces locally (Packer is the source of truth).

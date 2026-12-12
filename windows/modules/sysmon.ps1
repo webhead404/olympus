@@ -14,7 +14,7 @@ function Write-Step([string]$Message) { Write-Output "[olympus:sysmon] $Message"
 $root = 'C:\ProgramData\Olympus\sysmon'
 New-Item -ItemType Directory -Force $root | Out-Null
 $zipUrl = if ($env:OLYMPUS_SYSMON_URL) { $env:OLYMPUS_SYSMON_URL } else { 'https://download.sysinternals.com/files/Sysmon.zip' }
-$cfgUrl = if ($env:OLYMPUS_SYSMON_CONFIG_URL) { $env:OLYMPUS_SYSMON_CONFIG_URL } else { 'https://raw.githubusercontent.com/olafhartong/sysmon-modular/master/sysmonconfig.xml' }
+$cfgUrl = if ($env:OLYMPUS_SYSMON_CONFIG_URL) { $env:OLYMPUS_SYSMON_CONFIG_URL } else { 'https://raw.githubusercontent.com/SwiftOnSecurity/sysmon-config/master/sysmonconfig-export.xml' }
 
 # Sysmon64a.exe is the native ARM64 build; Sysmon64.exe for x64.
 $exeName = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'Sysmon64a.exe' } else { 'Sysmon64.exe' }

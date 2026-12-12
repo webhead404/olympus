@@ -51,7 +51,10 @@ Microsoft doesn't publish a stable direct URL for the Windows 11 Enterprise Eval
    into `packer/_iso/windows11-enterprise-eval-x86_64.iso`.
 2. Build it, passing the ISO's checksum:
    `packer build -var-file=../common/olympus.pkrvars.hcl -var iso_checksum=sha256:<hash> -only='vmware-iso.windows11' .`
-3. On Apple Silicon there is no ARM64 evaluation ISO. Create an ARM64 Windows 11 ISO (for example
+3. **Windows hosts:** the answer files are delivered on a CD image, so Packer needs `xorriso`, `mkisofs` or
+   `oscdimg` on `PATH`. Packer 1.16 or newer is also required. `xorriso` can run inside WSL behind a small
+   wrapper that converts `X:\` paths to `/mnt/x/`; the ADK's `oscdimg.exe` works directly.
+4. On Apple Silicon there is no ARM64 evaluation ISO. Create an ARM64 Windows 11 ISO (for example
    with Microsoft's ARM64 media tools or UUP), then pass `-var arch=aarch64 -var iso_url=...`. The
    answer file switches to `arm64` automatically. VMware Tools on ARM64 is installed from the Fusion
    menu after the build.
