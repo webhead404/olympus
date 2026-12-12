@@ -1,5 +1,6 @@
 ---
 caldera_agent_server: "http://{{ olympus.redops_ip }}:8888"
-caldera_agent_group: "{{ (olympus.scenario | default({}, true)).name | default('red', true) }}"
+# Must match the group the dataset runner starts operations in (and the Windows module): "red".
+caldera_agent_group: red
 caldera_agent_dir: /opt/olympus/sandcat
 caldera_agent_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"

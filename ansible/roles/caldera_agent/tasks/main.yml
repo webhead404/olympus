@@ -16,7 +16,7 @@
     dest: "{{ caldera_agent_dir }}/sandcat"
     creates: "{{ caldera_agent_dir }}/sandcat"
   register: caldera_agent_dl
-  until: caldera_agent_dl.status in [200, 304] or caldera_agent_dl.skipped | default(false)
+  until: caldera_agent_dl.status | default(200) in [200, 304]  # no status when `creates` skips it
   retries: 60
   delay: 10
 
@@ -30,10 +30,11 @@
     src: sandcat.service.j2
     dest: /etc/systemd/system/olympus-sandcat.service
     mode: "0644"
+  register: sandcat_unit
 
 - name: Sandcat | running
   ansible.builtin.systemd:
     name: olympus-sandcat
-    state: started
+    state: "{{ 'restarted' if sandcat_unit.changed else 'started' }}"  # pick up group/server changes
     enabled: true
     daemon_reload: true

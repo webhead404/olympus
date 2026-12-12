@@ -262,7 +262,12 @@ def run_caldera_dataset(cfg: dict, secrets: dict, adversary: str, timeout: int,
         if op["state"] in ("finished", "out_of_time", "cleanup"):
             break
         if time.time() > deadline:
-            raise OlympusError(f"operation {op['id']} still {op['state']} after {timeout}s")
+            # Long adversaries (each ability waits for an agent beacon) can outlast the limit. Stop
+            # the operation and keep what it produced rather than throwing the telemetry away.
+            info(f"operation {op['id']} still {op['state']} after {timeout}s; stopping it and capturing")
+            _caldera(url, key, "PATCH", f"/api/v2/operations/{op['id']}", {"state": "finished"})
+            op = _caldera(url, key, "GET", f"/api/v2/operations/{op['id']}")
+            break
         time.sleep(15)
     end = utcnow()
     time.sleep(lag)

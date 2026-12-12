@@ -1,0 +1,10 @@
+# Caldera 5.x on redops with a Sandcat agent on the Rocky 9 victim: the Linux-only variant of
+# caldera-adversary, for hosts that cannot run the Windows 11 victim.
+name: caldera-linux
+description: Caldera 5.x on redops with a Sandcat agent on Rocky 9 (no Windows).
+hosts: [elastomic, redops, rocky9]
+vars:
+  caldera_agent: true
+# "Ransack" (discover host details, steal sensitive files) from Caldera's stockpile plugin.
+caldera_adversary: de07f52d-9928-4071-9142-cb1d3bd851e8
+atomic_techniques: []
