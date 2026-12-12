@@ -16,6 +16,14 @@ autoinstall:
   ssh:
     install-server: true
     allow-pw: true
+  # GeoIP picks a regional mirror that can stall `apt-get update` inside the installer (seen on
+  # VirtualBox NAT). Use the canonical mirror, IPv4 only, and fail fast rather than hang.
+  apt:
+    geoip: false
+    conf: |
+      Acquire::ForceIPv4 "true";
+      Acquire::http::Timeout "20";
+      Acquire::Retries "3";
   packages: [curl, ca-certificates, rsync]
   updates: security
   late-commands:

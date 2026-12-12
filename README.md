@@ -16,7 +16,7 @@ rather than a multi-file edit.
 
 | VM | Default | Role |
 |----|---------|------|
-| **elastomic** | Ubuntu 24.04, 6 GB | Detection node: Elasticsearch, Kibana, Fleet Server and the Detection Engine as containers ([elastic-container](https://github.com/peasead/elastic-container), vendored in `detect/`), running *inside* this VM |
+| **elastomic** | Rocky Linux 9, 6 GB | Detection node: Elasticsearch, Kibana, Fleet Server and the Detection Engine as containers ([elastic-container](https://github.com/peasead/elastic-container), vendored in `detect/`), running *inside* this VM |
 | **windows11** | Windows 11 Enterprise eval, 4 GB | Victim: Sysmon, advanced audit policy, Elastic Agent + Elastic Defend, Atomic Red Team |
 | **rocky9** | Rocky Linux 9, 1.5 GB | Victim: nginx, Samba with decoy loot, Cockpit, Elastic Agent, Atomic Red Team |
 | ubuntu | off | Optional extra Linux victim |

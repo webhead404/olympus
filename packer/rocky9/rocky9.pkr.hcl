@@ -19,10 +19,13 @@ locals {
   iso_base  = "https://download.rockylinux.org/pub/rocky/${var.rocky_major}/isos/${var.arch}"
   iso_url   = "${local.iso_base}/Rocky-${var.rocky_major}-latest-${var.arch}-boot.iso"
   checksum  = "file:${local.iso_base}/CHECKSUM"
-  box_name  = "olympus-rocky9-${var.arch}"
-  repo_root = "${path.root}/../.."
-  disk_mb   = 40960
-  ssh       = { username = "vagrant", password = "vagrant", timeout = "60m" }
+  elastomic = var.flavor == "elastomic"
+  box_name  = "olympus-${local.elastomic ? "elastomic" : "rocky9"}-${var.arch}"
+  # elastomic bakes Docker too (same roles deploy uses) and needs room for the Elastic images/data.
+  bake_roles = local.elastomic ? "common,docker" : "common"
+  repo_root  = "${path.root}/../.."
+  disk_mb    = local.elastomic ? 102400 : 40960
+  ssh        = { username = "vagrant", password = "vagrant", timeout = "60m" }
 
   http_content = {
     "/ks.cfg" = templatefile("${path.root}/http/ks.pkrtpl", { major = var.rocky_major, arch = var.arch })
@@ -149,8 +152,17 @@ build {
     playbook_dir            = "${local.repo_root}/ansible"
     playbook_file           = "${local.repo_root}/ansible/playbooks/bake.yml"
     group_vars              = "${local.repo_root}/ansible/playbooks/group_vars"
-    extra_arguments         = ["--extra-vars", "olympus_bake_roles=common"]
+    extra_arguments         = ["--extra-vars", "olympus_bake_roles=${local.bake_roles}"]
     clean_staging_directory = true
+  }
+
+  # elastomic only: pre-pull the pinned Elastic images (the heaviest, slowest part of first boot).
+  provisioner "shell" {
+    execute_command = local.sudo
+    inline = [
+      "[ '${var.flavor}' = elastomic ] || exit 0",
+      "for i in elasticsearch/elasticsearch kibana/kibana elastic-agent/elastic-agent; do docker pull docker.elastic.co/$i:${var.elastic_version}; done",
+    ]
   }
 
   provisioner "shell" {

@@ -6,8 +6,8 @@ directory doesn't use.
 
 | Box (`olympus build <box>`) | Directory | Sources | Arch |
 |-----------------------------|-----------|---------|------|
-| `elastomic` | `ubuntu/` with `-var flavor=elastomic` | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
-| `ubuntu` | `ubuntu/` | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
+| `elastomic` | `rocky9/` with `-var flavor=elastomic` (Rocky is the default base; tested end to end) | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
+| `ubuntu` | `ubuntu/` (optional; the autoinstall can stall in `apt-get update` on some NATs: see the mirror/IPv4 settings in `http/user-data.pkrtpl`) | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
 | `rocky9` | `rocky9/` | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
 | `windows11` | `windows11/` | vmware-iso, virtualbox-iso | x86_64, aarch64 (VMware Fusion) |
 

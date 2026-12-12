@@ -17,7 +17,7 @@ from .core import (ANSIBLE, PACKER, REPO, OlympusError, enabled_vms, host_arch, 
 
 # box name -> (packer dir, extra -var args)
 BOXES = {
-    "elastomic": ("ubuntu", ["-var", "flavor=elastomic"]),
+    "elastomic": ("rocky9", ["-var", "flavor=elastomic"]),   # Rocky is the default base; ubuntu stays optional
     "ubuntu": ("ubuntu", ["-var", "flavor=ubuntu"]),
     "rocky9": ("rocky9", []),
     "windows11": ("windows11", []),
@@ -98,8 +98,7 @@ def cmd_build(args) -> int:
     source_type, box_provider, label = PROVIDERS[args.provider]
     arch = args.arch or ("aarch64" if host_arch() == "arm64" else "x86_64")
     cwd = PACKER / packer_dir
-    flavor_name = "olympus-" + ("elastomic" if args.box == "elastomic" else
-                                "ubuntu" if args.box == "ubuntu" else args.box)
+    flavor_name = "olympus-" + args.box
     run(["packer", "init", "."], cwd=cwd)
     run(["packer", "build", "-force", f"-only={source_type}.{packer_dir}",
          "-var-file=../common/olympus.pkrvars.hcl", "-var", f"arch={arch}", *extra, *args.var_args, "."], cwd=cwd)

@@ -58,11 +58,13 @@ class Elastic:
     def __init__(self, ip: str, share_port: int, password: str):
         self.base = f"https://{ip}:9200"
         ca = STATE / "elastic-ca.crt"
-        if not ca.exists():
-            try:
-                with urllib.request.urlopen(f"http://{ip}:{share_port}/ca.crt", timeout=15) as r:
-                    ca.write_bytes(r.read())
-            except urllib.error.URLError as e:
+        # Always refresh: a rebuilt lab mints a new CA, and a stale cached copy fails verification.
+        # The cache only covers the share being briefly unreachable.
+        try:
+            with urllib.request.urlopen(f"http://{ip}:{share_port}/ca.crt", timeout=15) as r:
+                ca.write_bytes(r.read())
+        except (urllib.error.URLError, OSError) as e:
+            if not ca.exists():
                 raise OlympusError(f"cannot fetch the lab CA from elastomic ({e}); is the lab up?") from e
         self.ctx = ssl.create_default_context(cafile=str(ca))
         self.auth = "Basic " + base64.b64encode(f"elastic:{password}".encode()).decode()
