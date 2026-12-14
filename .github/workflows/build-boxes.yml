@@ -1,21 +1,98 @@
 name: build-boxes
 
-# Linux boxes build with QEMU/KVM on GitHub-hosted runners (KVM is available on ubuntu-24.04
-# runners). VMware/VirtualBox and Windows 11 builds need a self-hosted runner labeled
-# `olympus-builder` with the hypervisor installed and the Windows ISO in packer/_iso/.
+# Builds the Vagrant boxes on your own Windows runner (label `olympus-builder`) whenever something
+# that goes into a box changes on main. Runner setup: packer/README.md "CI: building boxes".
+#
+# There is deliberately no pull_request trigger: a self-hosted runner executes whatever the workflow
+# run checks out, so pull requests from forks must never reach it.
 on:
+  push:
+    branches: [main]
+    paths:
+      - "packer/**"
+      - "ansible/**"
+      - "deploy/scripts/bootstrap-ansible.sh"
+      - ".github/workflows/build-boxes.yml"
   workflow_dispatch:
     inputs:
       publish:
-        description: "Upload boxes as workflow artifacts"
+        description: "Also upload the boxes as workflow artifacts (large: up to ~14 GB each)"
         type: boolean
-        default: true
+        default: false
+      linux_qemu:
+        description: "Also build the libvirt Linux boxes on a GitHub-hosted runner"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# One build run at a time, and never cancel one halfway: that leaves VMs registered in the hypervisor.
+concurrency:
+  group: build-boxes
+  cancel-in-progress: false
+
 jobs:
+  local:
+    name: ${{ matrix.provider }} ${{ matrix.box.name }}
+    if: github.repository == 'webhead404/olympus'
+    runs-on: [self-hosted, olympus-builder]
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        provider: [virtualbox-iso, vmware-iso]
+        box:
+          - {dir: rocky9, name: rocky9}
+          - {dir: rocky9, name: elastomic}
+          - {dir: windows11, name: windows11}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      # Pinned to a commit: this runs on your machine.
+      - uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
+        with: {version: "1.16.3"}
+      - name: build
+        working-directory: packer/${{ matrix.box.dir }}
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          BOX: ${{ matrix.box.name }}
+          BOX_DIR: ${{ vars.OLYMPUS_BOX_DIR }}
+          WIN11_ISO: ${{ vars.OLYMPUS_WIN11_ISO }}
+          WIN11_ISO_SHA256: ${{ vars.OLYMPUS_WIN11_ISO_SHA256 }}
+        run: |
+          # checkout wipes the workspace, so boxes and downloaded ISOs live in the runner's profile.
+          if (-not $env:BOX_DIR) { $env:BOX_DIR = Join-Path $env:USERPROFILE 'olympus-boxes' }
+          $env:PACKER_CACHE_DIR = Join-Path $env:USERPROFILE 'olympus-packer-cache'
+          $packerArgs = @('-force', "-only=$env:PROVIDER.*", '-var-file=../common/olympus.pkrvars.hcl',
+                          '-var', "output_dir=$($env:BOX_DIR -replace '\\', '/')")
+          if ($env:BOX -eq 'elastomic') { $packerArgs += '-var', 'flavor=elastomic' }
+          if ($env:BOX -eq 'windows11') {
+            if (-not $env:WIN11_ISO -or -not (Test-Path $env:WIN11_ISO) -or -not $env:WIN11_ISO_SHA256) {
+              throw 'Set the repository variables OLYMPUS_WIN11_ISO (path on this runner) and OLYMPUS_WIN11_ISO_SHA256.'
+            }
+            $packerArgs += '-var', "iso_url=$($env:WIN11_ISO -replace '\\', '/')"
+            $packerArgs += '-var', "iso_checksum=sha256:$env:WIN11_ISO_SHA256"
+          }
+          packer init .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          packer build @packerArgs .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "BOX_DIR=$env:BOX_DIR" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
+      - if: inputs.publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.provider }}-${{ matrix.box.name }}
+          path: ${{ env.BOX_DIR }}/${{ matrix.provider == 'vmware-iso' && 'vmware' || 'virtualbox' }}-olympus-${{ matrix.box.name }}-*.box
+          retention-days: 14
+          compression-level: 0
+
+  # Optional libvirt boxes, on GitHub's runners (ubuntu-24.04 has KVM).
   linux-qemu:
+    if: inputs.linux_qemu
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -31,10 +108,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf
-      - uses: hashicorp/setup-packer@main
+      - uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
         with: {version: "1.16.3"}
-      - uses: actions/setup-python@v5
-        with: {python-version: "3.12"}
       - name: build
         working-directory: packer/${{ matrix.box.dir }}
         run: |
@@ -44,31 +119,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: libvirt-${{ matrix.box.name }}-x86_64
-          path: packer/_output/*.box
-          retention-days: 14
-          compression-level: 0
-
-  self-hosted:
-    runs-on: [self-hosted, olympus-builder]
-    if: ${{ vars.OLYMPUS_SELF_HOSTED == 'true' }}
-    timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        provider: [vmware-iso, virtualbox-iso]
-        box: [windows11, rocky9]
-    steps:
-      - uses: actions/checkout@v4
-      - name: build
-        working-directory: packer/${{ matrix.box }}
-        run: |
-          packer init .
-          packer build -force -only='${{ matrix.provider }}.*' -var-file=../common/olympus.pkrvars.hcl .
-      - if: inputs.publish
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.provider }}-${{ matrix.box }}
           path: packer/_output/*.box
           retention-days: 14
           compression-level: 0
