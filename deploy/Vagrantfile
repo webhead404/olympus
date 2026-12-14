@@ -59,6 +59,7 @@ def windows_env(name, vm)
   {
     'OLYMPUS_VM' => name,
     'OLYMPUS_HOSTNAME' => vm['hostname'],
+    'OLYMPUS_VM_IP' => vm['ip'],
     'OLYMPUS_LAB_CIDR' => CFG.dig('lab', 'network_cidr'),
     'OLYMPUS_ELASTOMIC_IP' => ELASTOMIC['enabled'] ? ELASTOMIC['ip'] : '',
     'OLYMPUS_SHARE_PORT' => CFG.dig('detect', 'share_port').to_s,
@@ -112,6 +113,13 @@ def configure_windows(node, name, vm)
   node.vm.communicator = 'winrm'
   node.vm.boot_timeout = 900
   node.vm.synced_folder '.', '/vagrant', disabled: true
+
+  # vagrant-vmware-desktop reaches a guest at its "accessible IP", which becomes the lab address once
+  # lab_network sets it; the host has no route to the lab network, so use the NAT port forward.
+  if PROVIDER == 'vmware_desktop'
+    node.winrm.host = '127.0.0.1'
+    node.winrm.port = 55985
+  end
 
   only = ENV['OLYMPUS_TAGS']&.split(',')
   vm['modules'].each do |mod|

@@ -88,7 +88,7 @@ vms:
     forwarded_ports:
       - { guest: 3389, host: 33389 }
     # Windows guests are provisioned by native PowerShell modules (windows/modules/*.ps1).
-    modules: [windows_hardening, windows_audit_policy, sysmon, elastic_agent_enroll, atomic_red_team]
+    modules: [lab_network, windows_hardening, windows_audit_policy, sysmon, elastic_agent_enroll, atomic_red_team]
 
   rocky9:
     enabled: true

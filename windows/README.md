@@ -7,6 +7,7 @@ filtering by any scenario.
 
 | Module | What it does | Inputs (env) |
 |--------|--------------|--------------|
+| `lab_network` | Sets the lab IP on the host-only adapter when the provider couldn't (vagrant-vmware-desktop doesn't configure secondary adapters on Windows). No-op on VirtualBox | `OLYMPUS_VM_IP`, `OLYMPUS_LAB_CIDR` |
 | `windows_hardening` | Lab posture: enables RDP, trusts the lab network, sets the profile to Private, and sets Defender to `enabled`, `exclusions` or `disabled` | `OLYMPUS_DEFENDER_MODE`, `OLYMPUS_LAB_CIDR` |
 | `windows_audit_policy` | Advanced audit policy by GUID, 4688 command lines, PowerShell script block and module logging, larger logs | none |
 | `sysmon` | Installs Sysmon (native ARM64 binary on ARM) or refreshes its config | `OLYMPUS_SYSMON_URL`, `OLYMPUS_SYSMON_CONFIG_URL` |

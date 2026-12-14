@@ -21,7 +21,7 @@ module Olympus
   PROVIDERS = %w[vmware_desktop virtualbox libvirt qemu parallels].freeze
   LINUX_ROLES = %w[common docker elastomic_stack elastic_agent beats atomic_red_team caldera
                    caldera_agent victim_services].freeze
-  WINDOWS_MODULES = %w[windows_hardening windows_audit_policy sysmon elastic_agent_enroll
+  WINDOWS_MODULES = %w[lab_network windows_hardening windows_audit_policy sysmon elastic_agent_enroll
                        atomic_red_team caldera_agent].freeze
 
   class ConfigError < StandardError; end
