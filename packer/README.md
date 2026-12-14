@@ -66,25 +66,31 @@ longer.
 
 ## Building from WSL
 
-On a Windows host, Packer can run in WSL2 and drive the VirtualBox installed on Windows. From the
-repository folder in PowerShell:
+[`wsl/build.sh`](wsl/build.sh) starts a build for the VirtualBox or VMware Workstation installed on
+Windows. From the repository folder in PowerShell:
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash packer/wsl/build.sh rocky9
+wsl -d Ubuntu-24.04 -- bash packer/wsl/build.sh rocky9 --provider virtualbox
 ```
 
-The box is written to `packer/_output`. Arguments after the box name go to `packer build`. You need
-Packer 1.10 or newer and `python3` in WSL, Python on the Windows `PATH`, and the repository on a
-Windows drive (`/mnt/c/...`), because VirtualBox can't work from files inside WSL. No firewall or
-`.wslconfig` changes are needed.
+`--provider` is `virtualbox` (the default) or `vmware`. The box is written to `packer/_output`, and
+further arguments go to `packer build`. The repository has to be on a Windows drive (`/mnt/c/...`).
+
+| Provider | Packer that runs | Also needs |
+|---|---|---|
+| `virtualbox` | the one in WSL (1.10 or newer) | `python3` in WSL, Python on the Windows `PATH` |
+| `vmware` | the Windows `packer.exe` (`PATH` or `PACKER_EXE`) | Windows paths in any extra arguments |
+
+A `vmware` build is an ordinary Windows build, so the Windows notes above apply to it (for
+`windows11`: Packer 1.16 and a CD tool on the Windows `PATH`). For `virtualbox`, no firewall or
+`.wslconfig` changes are needed:
 
 * [`wsl/bin/VBoxManage`](wsl/bin/VBoxManage) translates paths for `VBoxManage.exe`. Set
   `VBOXMANAGE_EXE` if VirtualBox isn't in `C:\Program Files`.
 * [`wsl/relay.py`](wsl/relay.py) connects Packer to the VM's SSH or WinRM port, which WSL can't reach
   directly under its default (NAT) networking.
 
-Only `rocky9` has been built this way. `elastomic` and `windows11` are untested from WSL, and VMware
-is not supported. This is separate from the Linux runner below, which needs no wrapper.
+Only `rocky9` has been built this way; `elastomic` and `windows11` are untested from WSL. This is separate from the Linux runner below, which needs no wrapper.
 
 ## CI
 
