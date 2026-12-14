@@ -77,16 +77,31 @@ on your own Linux machine whenever `packer/`, `ansible/` or the bootstrap script
 also work on Windows hosts.
 
 The machine needs hardware virtualization (bare metal, or a VM with nested virtualization), 16 GB of
-RAM and about 150 GB of free disk. Set it up once:
+RAM and about 150 GB of free disk.
+
+### Quick start (Ubuntu 24.04)
+
+Copy [`ci/bootstrap-runner.sh`](ci/bootstrap-runner.sh), the Windows 11 ISO and the VMware
+Workstation `.bundle` (download it from Broadcom, it needs a login) to the machine, then run as your
+normal user:
+
+```sh
+./bootstrap-runner.sh --win11-iso ~/Win11.iso --vmware-bundle ~/VMware-Workstation-*.bundle
+```
+
+It installs VirtualBox, VMware and the other tools, stops KVM from blocking them, registers the
+runner (it asks for the token from **Settings > Actions > Runners > New self-hosted runner**) and
+prints the two repository variables to set. Add `--dry-run` to see what it would do first. It is safe
+to re-run. Reboot if it tells you to.
+
+### By hand (other distributions)
 
 1. Install Git, VirtualBox, VMware Workstation and `xorriso` (needed for Windows 11). Packer is
    installed by the workflow. Put your user in the `vboxusers` group.
 2. Stop KVM from holding the CPU's virtualization extensions, or VirtualBox and VMware VMs won't
-   start: on kernel 6.12 and newer add `kvm.enable_virt_at_load=0` to the kernel command line and
-   reboot.
-3. In the repository on GitHub: **Settings > Actions > Runners > New self-hosted runner**, choose
-   Linux, follow the steps and add the label `olympus-builder`. Run it as a regular user, the same
-   one that owns the VirtualBox and VMware setup (`sudo ./svc.sh install <user>` to run at boot).
+   start: on kernel 6.12 and newer set `kvm.enable_virt_at_load=0` and reboot.
+3. Register a Linux self-hosted runner with the label `olympus-builder`. Run it as a regular user,
+   the same one that owns the VirtualBox and VMware setup (`sudo ./svc.sh install <user>`).
 4. Copy the Windows 11 ISO to the machine. Under **Settings > Secrets and variables > Actions >
    Variables**, set `OLYMPUS_WIN11_ISO` (its full path) and `OLYMPUS_WIN11_ISO_SHA256`. Optionally
    set `OLYMPUS_BOX_DIR`; boxes otherwise land in `~/olympus-boxes`.
