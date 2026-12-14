@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Stands in for VBoxManage when Packer runs in WSL2 and VirtualBox is installed on Windows.
+# It translates paths, strips CRLF from the output and makes Packer's port forward reachable.
+# Used by ../build.sh.
+set -o pipefail
+
+here=$(dirname "$(readlink -f "$0")")
+exe=${VBOXMANAGE_EXE:-"/mnt/c/Program Files/Oracle/VirtualBox/VBoxManage.exe"}
+state=${OLYMPUS_WSL_STATE:-/tmp/olympus-wsl-$UID}
+mkdir -p "$state"
+[[ -x $exe ]] || { echo "VBoxManage.exe not found at $exe: set VBOXMANAGE_EXE" >&2; exit 1; }
+
+args=() relay_port="" win_port=""
+for a in "$@"; do
+  case $a in
+    /mnt/* | /tmp/* | /home/*) a=$(wslpath -w "$a") ;;
+    *,tcp,127.0.0.1,*,,*) # Packer's SSH or WinRM forward
+      # Packer picked the port by looking at WSL, and Windows may have reserved it (Hyper-V does
+      # that to whole ranges), so let Windows pick one and relay Packer's port to it.
+      relay_port=$(cut -d, -f4 <<<"$a")
+      win_port=$(python.exe -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])' | tr -d '\r')
+      a=${a/,127.0.0.1,$relay_port,/,127.0.0.1,$win_port,}
+      ;;
+  esac
+  args+=("$a")
+done
+
+# An "if", not "[[ ]] &&": a backgrounded AND list keeps Packer's pipes open, and Packer then hangs.
+if [[ -n $relay_port ]]; then
+  setsid nohup python3 "$here/../relay.py" "$relay_port" "$win_port" "$(command -v python.exe)" \
+    >>"$state/relay.log" 2>&1 </dev/null &
+  echo $! >>"$state/relay.pids"
+fi
+
+"$exe" "${args[@]}" | tr -d '\r' | while IFS= read -r line || [[ -n $line ]]; do
+  # Packer reads this path itself, so it needs the WSL form.
+  if [[ $line == "Default Guest Additions ISO:"* ]]; then
+    path=$(sed 's/^[^:]*:[[:space:]]*//' <<<"$line")
+    printf 'Default Guest Additions ISO:     %s\n' "$(wslpath -u "$path")"
+  else
+    printf '%s\n' "$line"
+  fi
+done

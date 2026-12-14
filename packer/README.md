@@ -64,6 +64,28 @@ Secure Boot checks, because VirtualBox has no vTPM by default. VMware builds get
 and Secure Boot. Set `-var windows_update=true` to apply updates during the build, which takes
 longer.
 
+## Building from WSL
+
+On a Windows host, Packer can run in WSL2 and drive the VirtualBox installed on Windows. From the
+repository folder in PowerShell:
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash packer/wsl/build.sh rocky9
+```
+
+The box is written to `packer/_output`. Arguments after the box name go to `packer build`. You need
+Packer 1.10 or newer and `python3` in WSL, Python on the Windows `PATH`, and the repository on a
+Windows drive (`/mnt/c/...`), because VirtualBox can't work from files inside WSL. No firewall or
+`.wslconfig` changes are needed.
+
+* [`wsl/bin/VBoxManage`](wsl/bin/VBoxManage) translates paths for `VBoxManage.exe`. Set
+  `VBOXMANAGE_EXE` if VirtualBox isn't in `C:\Program Files`.
+* [`wsl/relay.py`](wsl/relay.py) connects Packer to the VM's SSH or WinRM port, which WSL can't reach
+  directly under its default (NAT) networking.
+
+Only `rocky9` has been built this way. `elastomic` and `windows11` are untested from WSL, and VMware
+is not supported. This is separate from the Linux runner below, which needs no wrapper.
+
 ## CI
 
 `.github/workflows/lint.yml` runs `packer fmt -check` and `packer validate` for every box and

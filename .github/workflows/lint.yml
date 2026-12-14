@@ -54,7 +54,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: shellcheck
         run: |
-          shellcheck -x deploy/scripts/*.sh packer/common/scripts/linux/*.sh packer/ci/*.sh olympus
+          shellcheck -x deploy/scripts/*.sh packer/common/scripts/linux/*.sh packer/ci/*.sh packer/wsl/build.sh packer/wsl/bin/VBoxManage olympus
           shellcheck -x --exclude=SC2015,SC2034 detect/elastic-container/elastic-container.sh
       - name: PSScriptAnalyzer
         shell: pwsh
