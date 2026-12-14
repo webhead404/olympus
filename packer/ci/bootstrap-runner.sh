@@ -18,6 +18,7 @@ set -euo pipefail
 
 REPO_URL="https://github.com/webhead404/olympus"
 LABEL="olympus-builder"
+PACKER_VERSION="1.16.3" # keep in step with .github/workflows/build-boxes.yml
 VBOX_PACKAGE="virtualbox-7.2"
 VBOX_KEY_FPR="B9F8D658297AF3EFC18D5CDFA2F683C52980AECF"
 RUNNER_DIR="$HOME/actions-runner"
@@ -82,6 +83,26 @@ else
   run sudo apt-get install -y -qq "$VBOX_PACKAGE"
 fi
 if ! id -nG | grep -qw vboxusers; then run sudo usermod -aG vboxusers "$USER"; fi
+
+# --- Packer (the workflow brings its own; this is for building by hand) ----------------------------
+if [[ $(packer version 2>/dev/null | head -1) == "Packer v$PACKER_VERSION" ]]; then
+  log "Packer $PACKER_VERSION already installed"
+else
+  log "Installing Packer $PACKER_VERSION"
+  base="https://releases.hashicorp.com/packer/$PACKER_VERSION"
+  zip="packer_${PACKER_VERSION}_linux_amd64.zip"
+  if ((dry_run)); then
+    echo "  [dry-run] download $base/$zip, check its SHA256, install to /usr/local/bin"
+  else
+    tmp=$(mktemp -d)
+    curl -fsSL "$base/$zip" -o "$tmp/$zip"
+    curl -fsSL "$base/packer_${PACKER_VERSION}_SHA256SUMS" | grep " $zip\$" >"$tmp/sums"
+    (cd "$tmp" && sha256sum -c sums >/dev/null) || die "Packer download failed its checksum"
+    unzip -oq "$tmp/$zip" packer -d "$tmp"
+    sudo install -m 0755 "$tmp/packer" /usr/local/bin/packer
+    rm -rf "$tmp"
+  fi
+fi
 
 # --- VMware Workstation ----------------------------------------------------------------------------
 if command -v vmrun >/dev/null 2>&1; then
