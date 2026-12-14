@@ -72,25 +72,26 @@ architecture on each PR.
 ## CI: building boxes
 
 `.github/workflows/build-boxes.yml` builds rocky9, elastomic and windows11 for VirtualBox and VMware
-on your own Windows machine whenever `packer/`, `ansible/` or the bootstrap script changes on `main`
-(or when you start it by hand). That is six builds, one at a time; expect a few hours.
+on your own Linux machine whenever `packer/`, `ansible/` or the bootstrap script changes on `main`
+(or when you start it by hand). That is six builds, one at a time; expect a few hours. The boxes
+also work on Windows hosts.
 
-Set up the runner once:
+The machine needs hardware virtualization (bare metal, or a VM with nested virtualization), 16 GB of
+RAM and about 150 GB of free disk. Set it up once:
 
-1. In the repository on GitHub: **Settings > Actions > Runners > New self-hosted runner**, choose
-   Windows, follow the steps and add the label `olympus-builder`.
-2. Run it **as your own user**. VirtualBox, VMware and Packer plugins are per user, and so is WSL if
-   you use it for `xorriso`; a service running as `NETWORK SERVICE` sees none of them.
-3. Install Git, VirtualBox and VMware Workstation, and put `oscdimg`, `xorriso` or `mkisofs` on
-   `PATH` (needed for Windows 11). Packer is installed by the workflow. Allow local scripts with
-   `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
-4. Under **Settings > Secrets and variables > Actions > Variables**, set
-   `OLYMPUS_WIN11_ISO` (full path to the Windows 11 ISO on the runner) and
-   `OLYMPUS_WIN11_ISO_SHA256`. Optionally set `OLYMPUS_BOX_DIR`; boxes otherwise land in
-   `%USERPROFILE%\olympus-boxes`.
+1. Install Git, VirtualBox, VMware Workstation and `xorriso` (needed for Windows 11). Packer is
+   installed by the workflow. Put your user in the `vboxusers` group.
+2. Stop KVM from holding the CPU's virtualization extensions, or VirtualBox and VMware VMs won't
+   start: on kernel 6.12 and newer add `kvm.enable_virt_at_load=0` to the kernel command line and
+   reboot.
+3. In the repository on GitHub: **Settings > Actions > Runners > New self-hosted runner**, choose
+   Linux, follow the steps and add the label `olympus-builder`. Run it as a regular user, the same
+   one that owns the VirtualBox and VMware setup (`sudo ./svc.sh install <user>` to run at boot).
+4. Copy the Windows 11 ISO to the machine. Under **Settings > Secrets and variables > Actions >
+   Variables**, set `OLYMPUS_WIN11_ISO` (its full path) and `OLYMPUS_WIN11_ISO_SHA256`. Optionally
+   set `OLYMPUS_BOX_DIR`; boxes otherwise land in `~/olympus-boxes`.
 
-Keep lab VMs shut down while a build runs. If a run is killed, remove the leftover
-`olympus-*` VM from VirtualBox or VMware before the next one.
+If a run is killed, remove the leftover `olympus-*` VM from VirtualBox or VMware before the next one.
 
 **Security:** a self-hosted runner executes the workflow's code on your machine. This workflow has no
 `pull_request` trigger on purpose. If the repository is public, also require approval for all

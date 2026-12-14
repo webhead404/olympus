@@ -1,6 +1,6 @@
 name: build-boxes
 
-# Builds the Vagrant boxes on your own Windows runner (label `olympus-builder`) whenever something
+# Builds the Vagrant boxes on your own Linux runner (label `olympus-builder`) whenever something
 # that goes into a box changes on main. Runner setup: packer/README.md "CI: building boxes".
 #
 # There is deliberately no pull_request trigger: a self-hosted runner executes whatever the workflow
@@ -36,7 +36,7 @@ jobs:
   local:
     name: ${{ matrix.provider }} ${{ matrix.box.name }}
     if: github.repository == 'webhead404/olympus'
-    runs-on: [self-hosted, olympus-builder]
+    runs-on: [self-hosted, linux, olympus-builder]
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -49,7 +49,7 @@ jobs:
           - {dir: windows11, name: windows11}
     defaults:
       run:
-        shell: powershell
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       # Pinned to a commit: this runs on your machine.
@@ -64,24 +64,21 @@ jobs:
           WIN11_ISO: ${{ vars.OLYMPUS_WIN11_ISO }}
           WIN11_ISO_SHA256: ${{ vars.OLYMPUS_WIN11_ISO_SHA256 }}
         run: |
-          # checkout wipes the workspace, so boxes and downloaded ISOs live in the runner's profile.
-          if (-not $env:BOX_DIR) { $env:BOX_DIR = Join-Path $env:USERPROFILE 'olympus-boxes' }
-          $env:PACKER_CACHE_DIR = Join-Path $env:USERPROFILE 'olympus-packer-cache'
-          $packerArgs = @('-force', "-only=$env:PROVIDER.*", '-var-file=../common/olympus.pkrvars.hcl',
-                          '-var', "output_dir=$($env:BOX_DIR -replace '\\', '/')")
-          if ($env:BOX -eq 'elastomic') { $packerArgs += '-var', 'flavor=elastomic' }
-          if ($env:BOX -eq 'windows11') {
-            if (-not $env:WIN11_ISO -or -not (Test-Path $env:WIN11_ISO) -or -not $env:WIN11_ISO_SHA256) {
-              throw 'Set the repository variables OLYMPUS_WIN11_ISO (path on this runner) and OLYMPUS_WIN11_ISO_SHA256.'
-            }
-            $packerArgs += '-var', "iso_url=$($env:WIN11_ISO -replace '\\', '/')"
-            $packerArgs += '-var', "iso_checksum=sha256:$env:WIN11_ISO_SHA256"
-          }
+          # checkout wipes the workspace, so boxes and downloaded ISOs live in the runner's home.
+          boxes="${BOX_DIR:-$HOME/olympus-boxes}"
+          export PACKER_CACHE_DIR="$HOME/olympus-packer-cache"
+          args=(-force "-only=$PROVIDER.*" -var-file=../common/olympus.pkrvars.hcl -var "output_dir=$boxes")
+          if [[ $BOX == elastomic ]]; then args+=(-var flavor=elastomic); fi
+          if [[ $BOX == windows11 ]]; then
+            if [[ ! -f $WIN11_ISO || -z $WIN11_ISO_SHA256 ]]; then
+              echo "::error::Set the repository variables OLYMPUS_WIN11_ISO (path on this runner) and OLYMPUS_WIN11_ISO_SHA256."
+              exit 1
+            fi
+            args+=(-var "iso_url=$WIN11_ISO" -var "iso_checksum=sha256:$WIN11_ISO_SHA256")
+          fi
           packer init .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          packer build @packerArgs .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "BOX_DIR=$env:BOX_DIR" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
+          packer build "${args[@]}" .
+          echo "BOX_DIR=$boxes" >> "$GITHUB_ENV"
       - if: inputs.publish
         uses: actions/upload-artifact@v4
         with:
