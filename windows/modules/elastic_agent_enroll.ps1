@@ -17,8 +17,19 @@ if (-not $env:OLYMPUS_ELASTOMIC_IP) { Write-Step 'No detection node in this lab;
 
 $agentExe = 'C:\Program Files\Elastic\Agent\elastic-agent.exe'
 if (Test-Path $agentExe) {
-  & $agentExe status *> $null
-  if ($LASTEXITCODE -eq 0) { Write-Step 'Already installed and healthy'; return }
+  # Installed: never install over it (that errors). Right after boot the agent needs a moment to report
+  # healthy, so give it up to two minutes before calling it broken.
+  for ($i = 0; $i -lt 24; $i++) {
+    # Exit code 0 is fully healthy. A single failed input (the windows/metrics perf-counter reader does
+    # this on some builds) makes the agent "degraded" with a non-zero exit even though it is enrolled and
+    # shipping, so also accept a Fleet connection.
+    $out = (& $agentExe status 2>&1 | Out-String)
+    if ($LASTEXITCODE -eq 0 -or $out -match '(?s)fleet.{0,40}status: \(HEALTHY\) Connected') {
+      Write-Step 'Already installed and enrolled'; return
+    }
+    Start-Sleep -Seconds 5
+  }
+  throw "Elastic Agent is installed but not healthy; run '& `"$agentExe`" uninstall --force' and provision again"
 }
 
 $share = "http://$($env:OLYMPUS_ELASTOMIC_IP):$($env:OLYMPUS_SHARE_PORT)"

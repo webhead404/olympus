@@ -51,8 +51,15 @@ switch ($mode) {
     Write-Step 'Defender: real-time protection off (Tamper Protection must be off for this to stick)'
     Add-MpPreference -ExclusionPath $exclusions
     Set-MpPreference -DisableRealtimeMonitoring $true -MAPSReporting 0 -SubmitSamplesConsent 2
-    New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender' -Force | Out-Null
-    Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender' -Name DisableAntiSpyware -Value 1
+    # Once Defender is off it protects its own policy key, so a re-run can't recreate or rewrite it.
+    # Real-time protection is already off at this point; the policy value is belt and braces.
+    $pol = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender'
+    try {
+      if (-not (Test-Path $pol)) { New-Item $pol -Force | Out-Null }
+      Set-ItemProperty $pol -Name DisableAntiSpyware -Value 1
+    } catch {
+      Write-Step "Defender policy key not writable ($($_.Exception.Message.Trim())); real-time protection is off regardless"
+    }
   }
   default { throw "OLYMPUS_DEFENDER_MODE must be enabled, exclusions or disabled (got '$mode')" }
 }

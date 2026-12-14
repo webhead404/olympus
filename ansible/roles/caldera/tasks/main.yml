@@ -29,7 +29,11 @@
     version: "{{ caldera_version }}"
     recursive: true
     depth: 1
-    force: false
+    # Clone once and leave the tree alone. Caldera rebuilds Sandcat and keeps caches inside it, and the
+    # service user owns it after the first run, so git sees local modifications and ownership changes
+    # on every later run (and the module trips on shallow, detached checkouts). To move to another
+    # caldera_version, delete {{ caldera_dir }} on the VM first.
+    update: false
   register: caldera_src
 
 - name: Caldera | ownership
