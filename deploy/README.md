@@ -43,6 +43,11 @@ elastomic's enrollment share at `http://<elastomic>:8088/`, which serves only `c
 
 * **VMware:** needs `vagrant plugin install vagrant-vmware-desktop` and the
   [Vagrant VMware Utility](https://developer.hashicorp.com/vagrant/install/vmware).
+  If VirtualBox is also installed, its host-only adapter holds 192.168.56.0/24 and VMware refuses to
+  create a network on the same subnet ("would collide with another device"). Disable that adapter, or
+  move the lab: set `lab.network_cidr` and every VM's `ip` to another /24 in `config.local.yml`.
+  A VM is bound to one provider, so to run the same lab under both, give Vagrant a separate state
+  directory with `VAGRANT_DOTFILE_PATH`.
 * **VirtualBox / libvirt / QEMU:** the repo is synced into the guest with rsync (Vagrant ships it on
   Windows). Run `vagrant rsync` after you edit roles.
   `vagrant-qemu` doesn't configure private networks, so `providers/qemu.rb` attaches a shared
