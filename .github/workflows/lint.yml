@@ -61,7 +61,7 @@ jobs:
         run: |
           Set-PSRepository PSGallery -InstallationPolicy Trusted
           Install-Module PSScriptAnalyzer -Force
-          $issues = Invoke-ScriptAnalyzer -Path windows, packer/windows11, olympus.ps1 -Recurse -Severity Error, Warning `
+          $issues = Invoke-ScriptAnalyzer -Path windows, packer/windows11, packer/wsl, olympus.ps1 -Recurse -Severity Error, Warning `
             -ExcludeRule PSAvoidUsingWriteHost, PSAvoidUsingPlainTextForPassword, PSAvoidUsingConvertToSecureStringWithPlainText
           $issues | Format-Table -AutoSize
           if ($issues | Where-Object Severity -eq 'Error') { exit 1 }

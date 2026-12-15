@@ -34,24 +34,28 @@ esac
 # The hypervisors are Windows programs: they have to be able to open the answer files, ISOs and output.
 [[ $here == /mnt/[a-z]/* ]] || die "clone the repository on a Windows drive (/mnt/c/...), not inside WSL"
 
-build() { # build <packer command>
+build() { # build <packer command...>
   cd "$here/../$dir"
-  "$1" init .
-  "$1" build "-only=$provider-iso.*" -var-file=../common/olympus.pkrvars.hcl "${extra[@]}" "${passthru[@]}" .
+  "$@" init .
+  "$@" build "-only=$provider-iso.*" -var-file=../common/olympus.pkrvars.hcl "${extra[@]}" "${passthru[@]}" .
 }
+
+# Packer builds the Windows answer-file CD with xorriso, from whichever side it runs on.
+[[ $box != windows11 ]] || command -v xorriso >/dev/null || die "windows11 needs xorriso: sudo apt install xorriso"
 
 if [[ $provider == vmware ]]; then
   packer_exe=${PACKER_EXE:-$(command -v packer.exe || true)}
   [[ -n $packer_exe ]] || die "VMware builds use the Windows Packer: put packer.exe on PATH or set PACKER_EXE"
-  build "$packer_exe"
+  # win/run-packer.cmd puts win/xorriso.cmd (which calls WSL's xorriso) on the Windows PATH.
+  export OLYMPUS_PACKER=$packer_exe OLYMPUS_WSL_DISTRO=${WSL_DISTRO_NAME:-}
+  export WSLENV="${WSLENV:+$WSLENV:}OLYMPUS_PACKER/p:OLYMPUS_WSL_DISTRO"
+  build cmd.exe /c "$(wslpath -w "$here/win/run-packer.cmd")"
   exit
 fi
 
 command -v packer >/dev/null || die "Packer is not installed in WSL"
 command -v python3 >/dev/null || die "python3 is not installed in WSL"
 python.exe -c pass >/dev/null 2>&1 || die "python.exe doesn't run from WSL: install Python on Windows and add it to PATH"
-[[ $box != windows11 ]] || command -v xorriso >/dev/null || die "windows11 needs xorriso: sudo apt install xorriso"
-
 export PATH="$here/bin:$PATH" # our VBoxManage, ahead of any other
 # Packer's plugins talk over unix sockets in the temp folder, which Windows drives can't hold.
 unset TMPDIR PACKER_TMP_DIR VBOX_INSTALL_PATH

@@ -81,8 +81,9 @@ further arguments go to `packer build`. The repository has to be on a Windows dr
 | `virtualbox` | the one in WSL (1.10 or newer) | `python3` in WSL, Python on the Windows `PATH` |
 | `vmware` | the Windows `packer.exe` (`PATH` or `PACKER_EXE`) | Windows paths in any extra arguments |
 
-A `vmware` build is an ordinary Windows build, so the Windows notes above apply to it (for
-`windows11`: Packer 1.16 and a CD tool on the Windows `PATH`). For `virtualbox`, no firewall or
+A `vmware` build is an ordinary Windows build, so the Windows notes above apply to it: `windows11`
+needs Packer 1.16 or newer. The script supplies the CD tool itself (Packer calls WSL's `xorriso`
+through [`wsl/win`](wsl/win)), so only `xorriso` has to be installed in WSL. For `virtualbox`, no firewall or
 `.wslconfig` changes are needed:
 
 * [`wsl/bin/VBoxManage`](wsl/bin/VBoxManage) translates paths for `VBoxManage.exe`. Set
