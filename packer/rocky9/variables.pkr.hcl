@@ -60,6 +60,18 @@ variable "qemu_efi_aarch64" {
   default = "/usr/share/AAVMF/AAVMF_CODE.fd"
 }
 
+# x86_64 firmware. null lets the QEMU plugin use /usr/share/OVMF/OVMF_CODE.fd and OVMF_VARS.fd; Ubuntu 24.04's
+# ovmf package ships OVMF_CODE_4M.fd and OVMF_VARS_4M.fd instead, so pass those there.
+variable "qemu_efi_x86_code" {
+  type    = string
+  default = null
+}
+
+variable "qemu_efi_x86_vars" {
+  type    = string
+  default = null
+}
+
 variable "qemu_accelerator" {
   type    = string
   default = "kvm"

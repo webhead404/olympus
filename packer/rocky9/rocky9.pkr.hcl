@@ -92,7 +92,8 @@ source "qemu" "rocky9" {
   cpu_model         = var.qemu_accelerator == "tcg" ? "max" : "host"
   accelerator       = var.qemu_accelerator
   efi_boot          = true
-  efi_firmware_code = local.arm ? var.qemu_efi_aarch64 : null
+  efi_firmware_code = local.arm ? var.qemu_efi_aarch64 : var.qemu_efi_x86_code
+  efi_firmware_vars = local.arm ? null : var.qemu_efi_x86_vars
   iso_url           = local.iso_url
   iso_checksum      = local.checksum
   cpus              = var.cpus
@@ -103,7 +104,7 @@ source "qemu" "rocky9" {
   net_device        = "virtio-net"
   headless          = var.headless
   http_content      = local.http_content
-  boot_wait         = "5s"
+  boot_wait         = "20s" # KVM + OVMF reach the GRUB menu later than the keystrokes would arrive
   boot_command      = local.boot_command
   ssh_username      = local.ssh.username
   ssh_password      = local.ssh.password

@@ -73,19 +73,24 @@ Windows. From the repository folder in PowerShell:
 wsl -d Ubuntu-24.04 -- bash packer/wsl/build.sh rocky9 --provider virtualbox
 ```
 
-`--provider` is `virtualbox` (the default) or `vmware`. The box is written to `packer/_output`, and
+`--provider` is `virtualbox` (the default), `vmware` or `qemu`. The box is written to `packer/_output`, and
 further arguments go to `packer build`. The repository has to be on a Windows drive (`/mnt/c/...`).
 
 | Provider | Packer that runs | Also needs |
 |---|---|---|
 | `virtualbox` | the one in WSL (1.10 or newer) | `python3` in WSL, Python on the Windows `PATH` |
 | `vmware` | the Windows `packer.exe` (`PATH` or `PACKER_EXE`) | Windows paths in any extra arguments |
+| `qemu` | the one in WSL | `qemu-system-x86`, `qemu-utils`, `ovmf` and a usable `/dev/kvm` (below) |
 
 A `vmware` build is an ordinary Windows build, so the Windows notes above apply to it: `windows11`
 needs Packer 1.16 or newer. The script supplies the CD tool itself (Packer calls WSL's `xorriso`
 through [`wsl/win`](wsl/win)), so only `xorriso` has to be installed in WSL. For `virtualbox`, no firewall or
 `.wslconfig` changes are needed:
 
+* **`qemu`** builds the Linux boxes (`rocky9`, `elastomic`) as libvirt boxes, which only run on a Linux
+  host with `vagrant-libvirt`. It needs KVM, which WSL2 provides only after `kvm_intel` is loaded, and
+  `/dev/kvm` must be openable by your user. After each WSL restart, from PowerShell:
+  `wsl -d Ubuntu-24.04 -u root -- sh -c 'modprobe kvm_intel && chmod 666 /dev/kvm'`
 * [`wsl/bin/VBoxManage`](wsl/bin/VBoxManage) translates paths for `VBoxManage.exe`. Set
   `VBOXMANAGE_EXE` if VirtualBox isn't in `C:\Program Files`.
 * [`wsl/relay.py`](wsl/relay.py) connects Packer to the VM's SSH or WinRM port, which WSL can't reach

@@ -111,7 +111,9 @@ jobs:
         working-directory: packer/${{ matrix.box.dir }}
         run: |
           packer init .
-          packer build -only='qemu.*' -var-file=../common/olympus.pkrvars.hcl ${{ matrix.box.vars }} .
+          # Ubuntu 24.04's ovmf names its firmware *_4M.fd, which the plugin doesn't look for by default.
+          packer build -only='qemu.*' -var-file=../common/olympus.pkrvars.hcl ${{ matrix.box.vars }} \
+            -var qemu_efi_x86_code=/usr/share/OVMF/OVMF_CODE_4M.fd -var qemu_efi_x86_vars=/usr/share/OVMF/OVMF_VARS_4M.fd .
       - if: inputs.publish
         uses: actions/upload-artifact@v4
         with:

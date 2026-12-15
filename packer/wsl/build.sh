@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Build a box from WSL2 for the VirtualBox or VMware Workstation installed on Windows.
+# Build a box from WSL2: for the VirtualBox or VMware Workstation installed on Windows, or with QEMU/KVM in WSL.
 #
-#   packer/wsl/build.sh rocky9|elastomic|windows11 [--provider virtualbox|vmware] [packer build arguments]
+#   packer/wsl/build.sh rocky9|elastomic|windows11 [--provider virtualbox|vmware|qemu] [packer build arguments]
 #
 # virtualbox (default): Packer runs in WSL and drives Windows VirtualBox through bin/VBoxManage.
 # vmware: runs the Windows packer.exe, so paths in extra arguments must be Windows paths.
+# qemu: Packer and QEMU both run in WSL (rocky9 and elastomic only), and the box is for libvirt.
 # Boxes are written to packer/_output. See packer/README.md "Building from WSL".
 set -euo pipefail
 
 here=$(dirname "$(readlink -f "$0")")
 die() { echo "error: $*" >&2; exit 1; }
-usage="usage: build.sh rocky9|elastomic|windows11 [--provider virtualbox|vmware] [packer build arguments]"
+usage="usage: build.sh rocky9|elastomic|windows11 [--provider virtualbox|vmware|qemu] [packer build arguments]"
 
 box="" provider=virtualbox passthru=()
 while [[ $# -gt 0 ]]; do
@@ -29,15 +30,20 @@ case $box in
   windows11) dir=windows11 ;;
   *) die "$usage" ;;
 esac
-[[ $provider == virtualbox || $provider == vmware ]] || die "$usage"
+only="$provider-iso.*"
+case $provider in
+  virtualbox | vmware) ;;
+  qemu) only="qemu.*"; [[ $box != windows11 ]] || die "there is no QEMU build of windows11" ;;
+  *) die "$usage" ;;
+esac
 
-# The hypervisors are Windows programs: they have to be able to open the answer files, ISOs and output.
-[[ $here == /mnt/[a-z]/* ]] || die "clone the repository on a Windows drive (/mnt/c/...), not inside WSL"
+# VirtualBox and VMware are Windows programs: they have to be able to open the answer files, ISOs and output.
+[[ $provider == qemu || $here == /mnt/[a-z]/* ]] || die "clone the repository on a Windows drive (/mnt/c/...), not inside WSL"
 
 build() { # build <packer command...>
   cd "$here/../$dir"
   "$@" init .
-  "$@" build "-only=$provider-iso.*" -var-file=../common/olympus.pkrvars.hcl "${extra[@]}" "${passthru[@]}" .
+  "$@" build "-only=$only" -var-file=../common/olympus.pkrvars.hcl "${extra[@]}" "${passthru[@]}" .
 }
 
 # Packer builds the Windows answer-file CD with xorriso, from whichever side it runs on.
@@ -54,6 +60,16 @@ if [[ $provider == vmware ]]; then
 fi
 
 command -v packer >/dev/null || die "Packer is not installed in WSL"
+if [[ $provider == qemu ]]; then
+  command -v qemu-system-x86_64 >/dev/null || die "QEMU is not installed: sudo apt install qemu-system-x86 qemu-utils ovmf"
+  [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM isn't usable. After each WSL restart, run from PowerShell: wsl -d $WSL_DISTRO_NAME -u root -- sh -c 'modprobe kvm_intel && chmod 666 /dev/kvm'"
+  # Ubuntu 24.04's ovmf names its firmware files *_4M.fd, which Packer doesn't look for.
+  if [[ ! -e /usr/share/OVMF/OVMF_VARS.fd && -e /usr/share/OVMF/OVMF_VARS_4M.fd ]]; then
+    extra+=(-var qemu_efi_x86_code=/usr/share/OVMF/OVMF_CODE_4M.fd -var qemu_efi_x86_vars=/usr/share/OVMF/OVMF_VARS_4M.fd)
+  fi
+  build packer
+  exit
+fi
 command -v python3 >/dev/null || die "python3 is not installed in WSL"
 python.exe -c pass >/dev/null 2>&1 || die "python.exe doesn't run from WSL: install Python on Windows and add it to PATH"
 export PATH="$here/bin:$PATH" # our VBoxManage, ahead of any other
