@@ -36,6 +36,10 @@ locals {
     "<down><down><end> inst.text inst.ks=http://{{ .HTTPIP }}:{{ .HTTPPort }}/ks.cfg",
     "<leftCtrlOn>x<leftCtrlOff>"
   ]
+  # BIOS (isolinux), used for x86_64 QEMU: Tab edits the entry's kernel command line.
+  boot_command_bios = [
+    "<tab> inst.text inst.ks=http://{{ .HTTPIP }}:{{ .HTTPPort }}/ks.cfg<enter>"
+  ]
   sudo = "echo vagrant | {{ .Vars }} sudo -S -E bash '{{ .Path }}'"
 }
 
@@ -86,14 +90,14 @@ source "virtualbox-iso" "rocky9" {
 }
 
 source "qemu" "rocky9" {
-  vm_name           = "${local.box_name}.qcow2"
-  qemu_binary       = local.arm ? "qemu-system-aarch64" : "qemu-system-x86_64"
-  machine_type      = local.arm ? "virt" : "q35"
-  cpu_model         = var.qemu_accelerator == "tcg" ? "max" : "host"
-  accelerator       = var.qemu_accelerator
-  efi_boot          = true
-  efi_firmware_code = local.arm ? var.qemu_efi_aarch64 : var.qemu_efi_x86_code
-  efi_firmware_vars = local.arm ? null : var.qemu_efi_x86_vars
+  vm_name      = "${local.box_name}.qcow2"
+  qemu_binary  = local.arm ? "qemu-system-aarch64" : "qemu-system-x86_64"
+  machine_type = local.arm ? "virt" : "q35"
+  cpu_model    = var.qemu_accelerator == "tcg" ? "max" : "host"
+  accelerator  = var.qemu_accelerator
+  # x86_64 boxes are BIOS so libvirt and vagrant-qemu boot them with no firmware settings; ARM needs UEFI.
+  efi_boot          = local.arm
+  efi_firmware_code = local.arm ? var.qemu_efi_aarch64 : null
   iso_url           = local.iso_url
   iso_checksum      = local.checksum
   cpus              = var.cpus
@@ -104,8 +108,8 @@ source "qemu" "rocky9" {
   net_device        = "virtio-net"
   headless          = var.headless
   http_content      = local.http_content
-  boot_wait         = "20s" # KVM + OVMF reach the GRUB menu later than the keystrokes would arrive
-  boot_command      = local.boot_command
+  boot_wait         = local.arm ? "20s" : "10s" # under KVM the menu appears later than 5s; keys sent earlier are lost
+  boot_command      = local.arm ? local.boot_command : local.boot_command_bios
   ssh_username      = local.ssh.username
   ssh_password      = local.ssh.password
   ssh_timeout       = local.ssh.timeout

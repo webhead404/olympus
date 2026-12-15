@@ -80,7 +80,7 @@ further arguments go to `packer build`. The repository has to be on a Windows dr
 |---|---|---|
 | `virtualbox` | the one in WSL (1.10 or newer) | `python3` in WSL, Python on the Windows `PATH` |
 | `vmware` | the Windows `packer.exe` (`PATH` or `PACKER_EXE`) | Windows paths in any extra arguments |
-| `qemu` | the one in WSL | `qemu-system-x86`, `qemu-utils`, `ovmf` and a usable `/dev/kvm` (below) |
+| `qemu` | the one in WSL | `qemu-system-x86`, `qemu-utils` and a usable `/dev/kvm` (below) |
 
 A `vmware` build is an ordinary Windows build, so the Windows notes above apply to it: `windows11`
 needs Packer 1.16 or newer. The script supplies the CD tool itself (Packer calls WSL's `xorriso`

@@ -61,12 +61,8 @@ fi
 
 command -v packer >/dev/null || die "Packer is not installed in WSL"
 if [[ $provider == qemu ]]; then
-  command -v qemu-system-x86_64 >/dev/null || die "QEMU is not installed: sudo apt install qemu-system-x86 qemu-utils ovmf"
+  command -v qemu-system-x86_64 >/dev/null || die "QEMU is not installed: sudo apt install qemu-system-x86 qemu-utils"
   [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM isn't usable. After each WSL restart, run from PowerShell: wsl -d $WSL_DISTRO_NAME -u root -- sh -c 'modprobe kvm_intel && chmod 666 /dev/kvm'"
-  # Ubuntu 24.04's ovmf names its firmware files *_4M.fd, which Packer doesn't look for.
-  if [[ ! -e /usr/share/OVMF/OVMF_VARS.fd && -e /usr/share/OVMF/OVMF_VARS_4M.fd ]]; then
-    extra+=(-var qemu_efi_x86_code=/usr/share/OVMF/OVMF_CODE_4M.fd -var qemu_efi_x86_vars=/usr/share/OVMF/OVMF_VARS_4M.fd)
-  fi
   build packer
   exit
 fi

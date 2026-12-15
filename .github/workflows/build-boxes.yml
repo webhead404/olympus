@@ -104,16 +104,14 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils
       - uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
         with: {version: "1.16.3"}
       - name: build
         working-directory: packer/${{ matrix.box.dir }}
         run: |
           packer init .
-          # Ubuntu 24.04's ovmf names its firmware *_4M.fd, which the plugin doesn't look for by default.
-          packer build -only='qemu.*' -var-file=../common/olympus.pkrvars.hcl ${{ matrix.box.vars }} \
-            -var qemu_efi_x86_code=/usr/share/OVMF/OVMF_CODE_4M.fd -var qemu_efi_x86_vars=/usr/share/OVMF/OVMF_VARS_4M.fd .
+          packer build -only='qemu.*' -var-file=../common/olympus.pkrvars.hcl ${{ matrix.box.vars }} .
       - if: inputs.publish
         uses: actions/upload-artifact@v4
         with:
