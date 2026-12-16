@@ -29,7 +29,8 @@ token, and TLS is verified end to end.
 
 **To deploy, a host needs only [Vagrant](https://developer.hashicorp.com/vagrant/install) and a hypervisor.**
 It doesn't need Ansible, WSL or Docker: Linux guests run Ansible themselves and Windows is provisioned
-with native PowerShell.
+with native PowerShell. (Building boxes is separate: on Windows, `packer/wsl/build.sh` can drive
+VirtualBox, VMware or QEMU from WSL2, see [packer/README.md](packer/README.md#building-from-wsl).)
 
 | Host | Recommended provider | Alternatives |
 |------|----------------------|--------------|

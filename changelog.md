@@ -18,6 +18,12 @@
   `sysmon`, `elastic_agent_enroll`, `atomic_red_team`, `caldera_agent`).
 - New: scenario framework (`scenarios/*.yml`) and headless dataset runner that exports in OTRF
   Security-Datasets style.
+- New: `packer/wsl/build.sh` builds boxes from WSL2 on Windows with `--provider virtualbox|vmware|qemu`.
+  VirtualBox and VMware drive the Windows install (a path translator and an SSH/WinRM relay for
+  VirtualBox, the Windows Packer plus an `xorriso` shim for VMware); QEMU runs natively on WSL's KVM.
+- Update: the x86_64 QEMU box is built with BIOS rather than UEFI, because vagrant-libvirt cannot select
+  UEFI firmware and a UEFI box hangs at "Booting from Hard Disk". aarch64 stays UEFI.
+- Update: `packer/ci/bootstrap-runner.sh` installs QEMU and puts the user in the `kvm` group.
 - New: stdlib-only `olympus` CLI, replacing `stationctl`.
 - New: per-deploy generated secrets. Victims enroll with a token and never hold Elastic credentials.
 - New: CI for yamllint, ansible-lint, packer fmt/validate, shellcheck, PSScriptAnalyzer, CLI tests

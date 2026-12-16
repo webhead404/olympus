@@ -53,5 +53,17 @@ elastomic's enrollment share at `http://<elastomic>:8088/`, which serves only `c
   `vagrant-qemu` doesn't configure private networks, so `providers/qemu.rb` attaches a shared
   multicast NIC with a fixed MAC to each VM, and `scripts/qemu-lab-nic.sh` assigns it the VM's
   `ip`. This applies to Linux guests only, since there is no QEMU Windows box.
+* **libvirt under WSL2:** possible for testing Linux boxes, with Ubuntu 24.04 in WSL2 and nested KVM.
+  Install `vagrant`, `libvirt-daemon`, `libvirt-clients`, `dnsmasq-base`, `libvirt-dev`, `build-essential`,
+  `ruby-dev` and `pkg-config`, then `vagrant plugin install vagrant-libvirt`. WSL has no systemd, so
+  after each WSL restart: load KVM and open the device
+  (`wsl -d Ubuntu-24.04 -u root -- sh -c 'modprobe kvm_intel && chmod 666 /dev/kvm'`), and start the
+  daemons by hand as root (`libvirtd -d` and `virtlogd -d`). The first time you also need the `libvirt`
+  group (add your user to it), the system users `libvirt-qemu` (in group `kvm`) and `libvirt-dnsmasq`,
+  `/var/log/libvirt`, `/run/libvirt`, and `/etc/libvirt/libvirtd.conf` with
+  `unix_sock_group = "libvirt"`, `unix_sock_rw_perms = "0770"` and `auth_unix_rw = "none"`.
+  Only a box boot and SSH login were verified this way, not full lab provisioning. Vagrant leaves
+  imported images in `/var/lib/libvirt/images`; delete them after `vagrant destroy`. The libvirt
+  boxes the repo builds are BIOS boxes (see `packer/README.md`).
 * **Hyper-V** isn't supported, because it has no host-only networking for Vagrant. On Windows hosts
   where Hyper-V is enabled, VMware and VirtualBox run on the Windows Hypervisor Platform.

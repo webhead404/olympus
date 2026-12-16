@@ -123,7 +123,8 @@ normal user:
 ./bootstrap-runner.sh --win11-iso ~/Win11.iso --vmware-bundle ~/VMware-Workstation-*.bundle
 ```
 
-It installs VirtualBox, VMware and the other tools, stops KVM from blocking them, registers the
+It installs VirtualBox, VMware, QEMU and the other tools, stops KVM from blocking them (it still works for
+QEMU guests), adds you to the `kvm` group (log out and in afterwards), registers the
 runner (it asks for the token from **Settings > Actions > Runners > New self-hosted runner**) and
 prints the two repository variables to set. Add `--dry-run` to see what it would do first. It is safe
 to re-run. Reboot if it tells you to.

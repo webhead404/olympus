@@ -23,7 +23,7 @@ VBOX_PACKAGE="virtualbox-7.2"
 VBOX_KEY_FPR="B9F8D658297AF3EFC18D5CDFA2F683C52980AECF"
 RUNNER_DIR="$HOME/actions-runner"
 ISO_DIR="$HOME/olympus-iso"
-win11_iso="" vmware_bundle="" register=1 dry_run=0 reboot_needed=0
+win11_iso="" vmware_bundle="" register=1 dry_run=0 reboot_needed=0 relogin_needed=0
 
 log()  { printf '\n==> %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
@@ -59,7 +59,7 @@ free_gb=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')
 # --- packages -------------------------------------------------------------------------------------
 log "Installing packages"
 run sudo apt-get update -qq
-run sudo apt-get install -y -qq git curl gpg unzip tar xorriso python3 build-essential "linux-headers-$(uname -r)"
+run sudo apt-get install -y -qq git curl gpg unzip tar xorriso python3 build-essential qemu-system-x86 qemu-utils "linux-headers-$(uname -r)"
 
 # --- VirtualBox (Oracle's repository: the distro package lags behind new kernels) ------------------
 if dpkg -s "$VBOX_PACKAGE" >/dev/null 2>&1; then
@@ -126,6 +126,13 @@ if modinfo -p kvm 2>/dev/null | grep -q '^enable_virt_at_load'; then
   [[ $(cat /sys/module/kvm/parameters/enable_virt_at_load 2>/dev/null) != Y ]] || reboot_needed=1
 fi
 
+# --- QEMU builds need /dev/kvm; the kvm group grants it --------------------------------------------
+if ! id -nG "$USER" | tr ' ' '\n' | grep -qx kvm; then
+  log "Adding $USER to the kvm group (for the qemu builds)"
+  run sudo usermod -aG kvm "$USER"
+  relogin_needed=1
+fi
+
 # --- Windows 11 ISO --------------------------------------------------------------------------------
 iso_path="" iso_sha=""
 if [[ -n $win11_iso ]]; then
@@ -177,4 +184,5 @@ if [[ -n $iso_sha ]]; then
 else
   echo "  OLYMPUS_WIN11_ISO and OLYMPUS_WIN11_ISO_SHA256 (re-run with --win11-iso to get the values)"
 fi
+if ((relogin_needed)); then log "LOG OUT AND BACK IN (or reboot) so the kvm group applies to the qemu builds"; fi
 if ((reboot_needed)); then log "REBOOT before the first build so the KVM setting takes effect"; fi
