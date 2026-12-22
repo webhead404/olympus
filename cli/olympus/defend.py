@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Iterable, Iterator
 
 NAMESPACE = uuid.UUID("6f1d3a52-0b7e-4c0e-9d52-0a1b2c3d4e5f")  # fixed: same input, same IDs
+SOURCE_LABEL = "evidenceforge-ecar"  # on every mirrored document, so it can be told from real Defend data
+NAMESPACE_DEFAULT = "evidenceforge"  # own data stream namespace: same Defend mappings, kept apart from real data
 WIN_PATH = re.compile(r"^[A-Za-z]:\\")
 SYSTEM_ACCOUNTS = {"SYSTEM": "S-1-5-18", "LOCAL SERVICE": "S-1-5-19", "NETWORK SERVICE": "S-1-5-20"}
 
@@ -72,7 +74,7 @@ class Host:
 
 
 class Converter:
-    def __init__(self, rebase_to: datetime | None = None, namespace: str = "default"):
+    def __init__(self, rebase_to: datetime | None = None, namespace: str = NAMESPACE_DEFAULT):
         self.hosts: dict[str, Host] = {}
         self.rebase_to, self.namespace = rebase_to, namespace
         self.offset_ms = 0
@@ -135,6 +137,7 @@ class Converter:
             "@timestamp": iso(ms), "message": message,
             "data_stream": {"type": "logs", "dataset": dataset, "namespace": self.namespace},
             "ecs": {"version": "8.11.0"},
+            "labels": {"olympus_source": SOURCE_LABEL},
             "elastic": {"agent": {"id": h.agent_id}},
             "host": {"name": h.name.lower(), "hostname": h.name.lower(), "id": h.id, "os": {"type": "windows", "family": "windows"}},
             "event": {"kind": "event", "module": "endpoint", "dataset": dataset, "category": category,
@@ -250,8 +253,9 @@ class Converter:
         self.skipped[f"{obj} {act}"] += 1
 
 
-def convert_bundle(data_dir: Path, rebase_to: datetime | None = None) -> tuple[list[tuple[str, dict]], Counter]:
-    c = Converter(rebase_to)
+def convert_bundle(data_dir: Path, rebase_to: datetime | None = None,
+                   namespace: str = NAMESPACE_DEFAULT) -> tuple[list[tuple[str, dict]], Counter]:
+    c = Converter(rebase_to, namespace)
     return list(c.convert_bundle(data_dir)), c.skipped
 
 
@@ -315,3 +319,39 @@ def compare(converted: Iterable[dict], real: Iterable[dict], min_share: float = 
                       "missing": missing,
                       "extra": sorted(f for f in m if f != "#docs" and f not in r)}
     return report
+
+
+# ---- loading into Elasticsearch ----------------------------------------------------------------
+
+def ingest(es, out_dir: Path, namespace: str = NAMESPACE_DEFAULT, chunk: int = 5000) -> tuple[dict[str, int], list[str]]:
+    """Bulk-load the NDJSON files written by write_ndjson. Returns per-stream counts and sample errors."""
+    from .dataset import bulk
+    done: dict[str, int] = {}
+    errors: list[str] = []
+    for f in sorted(Path(out_dir).glob("endpoint.events.*.ndjson")):
+        buf: list[str] = []
+        n = 0
+        with f.open(encoding="utf-8") as fh:
+            for line in fh:
+                buf.append(line.rstrip("\n"))
+                if len(buf) >= chunk * 2:
+                    ok, errs = bulk(es, buf)
+                    n, errors, buf = n + ok, errors + errs, []
+        if buf:
+            ok, errs = bulk(es, buf)
+            n, errors = n + ok, errors + errs
+        done[f.stem] = n
+    es.call("POST", f"/logs-endpoint.events.*-{namespace}/_refresh")
+    return done, errors[:5]
+
+
+def purge(es, namespace: str = NAMESPACE_DEFAULT) -> int:
+    """Delete the mirrored data streams. Real Defend data lives in other namespaces and is untouched."""
+    if namespace == "default":
+        raise ValueError("refusing to purge the default namespace: that is where real Defend data goes")
+    gone = 0
+    for name in (d["name"] for d in es.call("GET", f"/_data_stream/logs-endpoint.events.*-{namespace}")
+                 .get("data_streams", [])):
+        es.call("DELETE", f"/_data_stream/{name}")
+        gone += 1
+    return gone

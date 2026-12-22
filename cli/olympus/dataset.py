@@ -80,6 +80,20 @@ class Elastic:
             raise OlympusError(f"Elasticsearch {method} {path}: {e.code} {e.read()[:300]!r}") from e
 
 
+def bulk(es: Elastic, lines: list[str]) -> tuple[int, list[str]]:
+    """Send NDJSON bulk lines; return (documents indexed, first few error reasons)."""
+    req = urllib.request.Request(es.base + "/_bulk", method="POST", data=("\n".join(lines) + "\n").encode(),
+                                 headers={"Authorization": es.auth, "Content-Type": "application/x-ndjson"})
+    try:
+        with urllib.request.urlopen(req, context=es.ctx, timeout=300) as r:
+            res = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise OlympusError(f"Elasticsearch POST /_bulk: {e.code} {e.read()[:300]!r}") from e
+    errors = [f"{item['create'].get('status')} {json.dumps(item['create']['error'])[:200]}"
+              for item in res["items"] if item["create"].get("error")]
+    return len(res["items"]) - len(errors), errors[:3]
+
+
 def capture_query(hostname: str, start: datetime, end: datetime) -> dict:
     return {
         "bool": {

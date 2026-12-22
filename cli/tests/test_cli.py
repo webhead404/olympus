@@ -147,6 +147,14 @@ class DefendTests(unittest.TestCase):
         docs, _ = self.convert(self.rows(), rebase_to=now)
         self.assertEqual(docs[0][1]["@timestamp"], "2030-01-01T00:00:00.000Z")
 
+    def test_purge_refuses_default_namespace(self):
+        with self.assertRaises(ValueError):
+            defend.purge(None, "default")
+
+    def test_documents_use_own_namespace(self):
+        docs, _ = self.convert(self.rows())
+        self.assertTrue(all(d["data_stream"]["namespace"] == "evidenceforge" for _, d in docs))
+
     def test_compare_reports_gaps(self):
         docs, _ = self.convert(self.rows())
         real = [{"data_stream": {"dataset": "endpoint.events.process"}, "process": {"code_signature": {"status": "trusted"},

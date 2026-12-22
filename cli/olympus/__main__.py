@@ -187,10 +187,21 @@ def cmd_scenario(args) -> int:
 def cmd_defend(args) -> int:
     from datetime import datetime, timezone
     from pathlib import Path
+    es = None
+    if args.ingest or args.purge:
+        cfg, secrets = (resolve(args.scenario) if args.scenario else load_resolved()), load_secrets()
+        vms = enabled_vms(cfg)
+        if "elastomic" not in vms:
+            raise OlympusError("loading needs the elastomic detection node in the lab")
+        es = dataset.Elastic(vms["elastomic"]["ip"], cfg["detect"]["share_port"], secrets["elastic_password"])
+    if args.purge:
+        info(f"deleted {defend.purge(es, args.namespace)} mirrored data streams")
+        if not args.ecar:
+            return 0
     if not args.ecar:
         raise OlympusError("dataset defend needs --ecar, the data/ folder of an EvidenceForge bundle")
     rebase = datetime.now(timezone.utc) if args.rebase_now else None
-    docs, skipped = defend.convert_bundle(Path(args.ecar), rebase)
+    docs, skipped = defend.convert_bundle(Path(args.ecar), rebase, args.namespace)
     out = Path(args.out or DATASETS / "out" / "defend")
     counts = defend.write_ndjson(docs, out)
     for ds, n in sorted(counts.items()):
@@ -198,6 +209,12 @@ def cmd_defend(args) -> int:
     for what, n in skipped.most_common():
         info(f"not mapped: {what} ({n})")
     info(f"written to {out}")
+    if args.ingest:
+        done, errors = defend.ingest(es, out, args.namespace)
+        for ds, n in sorted(done.items()):
+            info(f"indexed {n} into logs-{ds}-{args.namespace}")
+        if errors:
+            raise OlympusError("bulk errors, e.g.: " + "; ".join(errors))
     if args.compare:
         real = []
         for f in Path().glob(args.compare):
@@ -295,6 +312,9 @@ def build_parser() -> argparse.ArgumentParser:
     ds.add_argument("--ecar", help="defend: EvidenceForge bundle data/ folder holding per-host ecar.json")
     ds.add_argument("--out", help="defend: output folder for the NDJSON bulk files")
     ds.add_argument("--rebase-now", action="store_true", help="defend: shift timestamps so the bundle starts now")
+    ds.add_argument("--ingest", action="store_true", help="defend: bulk-load the documents into the lab's Elasticsearch")
+    ds.add_argument("--purge", action="store_true", help="defend: delete the mirrored data streams first")
+    ds.add_argument("--namespace", default=defend.NAMESPACE_DEFAULT, help="defend: data stream namespace (default evidenceforge)")
     ds.add_argument("--compare", help="defend: glob of real events.json files to diff field coverage against")
     ds.set_defaults(func=cmd_dataset)
     return p

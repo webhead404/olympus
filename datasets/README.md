@@ -46,4 +46,10 @@ olympus dataset defend --ecar <bundle>/data --out datasets/out/defend --rebase-n
   carry: code signatures, hashes, PE metadata, token and session detail, DLL sizes, GeoIP, and DNS lookups.
   Nothing is invented to fill them.
 * Not mapped yet: Linux hosts, `PROCESS OPEN` and `THREAD REMOTE_CREATE` (Defend's `api` stream), file reads.
-* Loading into Elasticsearch isn't wired up yet.
+
+Add `--ingest` to load the documents into the lab's Elasticsearch. They go into their own data stream
+namespace (`logs-endpoint.events.*-evidenceforge`), which gets Defend's mappings but stays apart from real
+Defend data in `default`. Security rules and Kibana's `logs-*` views include it. `--purge` deletes those
+data streams (it refuses the `default` namespace). The mirrored documents also carry
+`labels.olympus_source`, but Defend's template doesn't index `labels`, so the namespace is the handle.
+`olympus up --provider virtualbox elastomic` brings up the detection node if the lab is off.
