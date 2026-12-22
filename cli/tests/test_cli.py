@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from olympus import core, dataset  # noqa: E402
+from olympus import core, dataset, defend  # noqa: E402
 from olympus.__main__ import build_parser  # noqa: E402
 
 CFG = {
@@ -87,6 +87,75 @@ class DatasetTests(unittest.TestCase):
         self.assertIn('datasets:\n  - type: "Host"', text)
 
 
+def _ecar(i, obj, act, ts, props, **top):
+    return {"timestamp_ms": ts, "id": f"id-{i}", "hostname": "WS-01", "object": obj, "action": act,
+            "objectID": top.pop("objectID", f"obj-{i}"), "properties": props, **top}
+
+
+class DefendTests(unittest.TestCase):
+    def convert(self, rows, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            host = Path(d) / "WS-01.corp.local"
+            host.mkdir()
+            (host / "ecar.json").write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            return defend.convert_bundle(Path(d), **kw)
+
+    def rows(self):
+        exp, cmd = "C:\\Windows\\explorer.exe", "C:\\Windows\\System32\\cmd.exe"
+        return [
+            _ecar(1, "PROCESS", "CREATE", 1000, {"command_line": "explorer.exe", "image_path": exp,
+                  "parent_image_path": "C:\\Windows\\winlogon.exe", "logon_id": "0x1"}, objectID="u-exp",
+                  pid=10, ppid=1, principal="bob"),
+            _ecar(2, "PROCESS", "CREATE", 2000, {"command_line": 'cmd.exe /c "dir x"', "image_path": cmd,
+                  "parent_image_path": exp, "source_process_uuid": "u-exp"}, objectID="u-cmd", pid=20, ppid=10,
+                  principal="bob"),
+            _ecar(3, "FLOW", "CONNECT", 3000, {"src_ip": "10.0.0.5", "src_port": "5000", "dst_ip": "10.0.0.9",
+                  "dst_port": "443", "protocol": "tcp", "direction": "OUTBOUND", "image_path": cmd},
+                  actorID="u-cmd", pid=20, principal="bob"),
+            _ecar(4, "FILE", "CREATE", 4000, {"file_path": "C:\\Temp\\a.ps1", "image_path": cmd}, actorID="u-cmd"),
+            _ecar(5, "REGISTRY", "MODIFY", 5000, {"registry_key": "HKLM\\SOFTWARE\\X\\Run\\Evil",
+                  "registry_value": "c:\\x.exe", "image_path": cmd}, actorID="u-cmd"),
+            _ecar(6, "USER_SESSION", "LOGIN", 6000, {"outcome": "failure", "src_ip": "10.0.0.7"}, principal="eve"),
+            _ecar(7, "PROCESS", "OPEN", 7000, {"image_path": cmd}),
+        ]
+
+    def test_mapping_and_ancestry(self):
+        docs, skipped = self.convert(self.rows())
+        by = {}
+        for ds, d in docs:
+            by.setdefault(ds, []).append(d)
+        cmd = by["endpoint.events.process"][1]
+        self.assertEqual(cmd["process"]["args"], ["cmd.exe", "/c", "dir x"])
+        self.assertEqual(cmd["process"]["parent"]["name"], "explorer.exe")
+        self.assertEqual(cmd["process"]["parent"]["entity_id"], by["endpoint.events.process"][0]["process"]["entity_id"])
+        self.assertEqual(len(cmd["process"]["Ext"]["ancestry"]), 1)
+        net = by["endpoint.events.network"][0]
+        self.assertEqual((net["event"]["action"], net["network"]["direction"], net["destination"]["port"]),
+                         (["connection_attempted"], "egress", 443))
+        self.assertNotIn("command_line", net["process"])  # Defend carries it on process events only
+        reg = by["endpoint.events.registry"][0]["registry"]
+        self.assertEqual((reg["hive"], reg["key"], reg["value"]), ("HKLM", "SOFTWARE\\X\\Run", "Evil"))
+        sec = by["endpoint.events.security"][0]
+        self.assertEqual((sec["event"]["code"], sec["event"]["outcome"]), ("4625", "failure"))
+        self.assertEqual(skipped["PROCESS OPEN"], 1)
+
+    def test_deterministic_and_rebase(self):
+        a, _ = self.convert(self.rows())
+        b, _ = self.convert(self.rows())
+        self.assertEqual(a, b)
+        now = datetime(2030, 1, 1, tzinfo=timezone.utc)
+        docs, _ = self.convert(self.rows(), rebase_to=now)
+        self.assertEqual(docs[0][1]["@timestamp"], "2030-01-01T00:00:00.000Z")
+
+    def test_compare_reports_gaps(self):
+        docs, _ = self.convert(self.rows())
+        real = [{"data_stream": {"dataset": "endpoint.events.process"}, "process": {"code_signature": {"status": "trusted"},
+                 "pid": 1}}]
+        rep = defend.compare((d for _, d in docs), real)["endpoint.events.process"]
+        self.assertEqual(rep["missing"], ["process.code_signature.status"])
+        self.assertEqual(rep["covered"], 1)
+
+
 class ParserTests(unittest.TestCase):
     def test_commands_parse(self):
         p = build_parser()
@@ -94,6 +163,7 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(p.parse_args(["build", "rocky9", "--provider", "qemu"]).provider, "qemu")
         a = p.parse_args(["dataset", "run", "-t", "T1082", "-t", "T1059.001"])
         self.assertEqual(a.technique, ["T1082", "T1059.001"])
+        self.assertEqual(p.parse_args(["dataset", "defend", "--ecar", "x", "--rebase-now"]).action, "defend")
 
 
 if __name__ == "__main__":

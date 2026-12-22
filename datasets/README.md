@@ -27,3 +27,23 @@ olympus dataset run --scenario caldera-adversary --caldera
 
 Run it from CI on a self-hosted runner with nested virtualization to regenerate reference datasets
 (see `.github/workflows/datasets.yml`).
+
+## Elastic Defend mirror (prototype)
+
+[EvidenceForge](https://github.com/Cisco-Talos/EvidenceForge) generates synthetic logs from a scenario
+without running anything. Its EDR source is eCAR; `olympus dataset defend` converts the Windows eCAR files
+of a bundle into Elastic Defend documents (`endpoint.events.process`, `network`, `file`, `registry`,
+`library`, `security`), written as bulk NDJSON, one file per data stream:
+
+```sh
+olympus dataset defend --ecar <bundle>/data --out datasets/out/defend --rebase-now \
+  --compare 'datasets/out/baseline/*/*/events.json'
+```
+
+* `--rebase-now` shifts timestamps so the bundle starts now (EvidenceForge dates its scenarios).
+* `--compare` diffs the field coverage against real Defend documents captured by `dataset run`.
+  Coverage is about 30–60% of the common real fields per data stream. The gaps are what eCAR doesn't
+  carry: code signatures, hashes, PE metadata, token and session detail, DLL sizes, GeoIP, and DNS lookups.
+  Nothing is invented to fill them.
+* Not mapped yet: Linux hosts, `PROCESS OPEN` and `THREAD REMOTE_CREATE` (Defend's `api` stream), file reads.
+* Loading into Elasticsearch isn't wired up yet.

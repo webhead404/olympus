@@ -10,7 +10,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import dataset
+from . import dataset, defend
 from .core import (ANSIBLE, PACKER, REPO, OlympusError, enabled_vms, host_arch, host_os,
                    info, list_scenarios, load_resolved, load_secrets, render_inventory, resolve, run,
                    vagrant, which)
@@ -184,7 +184,39 @@ def cmd_scenario(args) -> int:
 
 # ---- datasets ----------------------------------------------------------------------------------
 
+def cmd_defend(args) -> int:
+    from datetime import datetime, timezone
+    from pathlib import Path
+    if not args.ecar:
+        raise OlympusError("dataset defend needs --ecar, the data/ folder of an EvidenceForge bundle")
+    rebase = datetime.now(timezone.utc) if args.rebase_now else None
+    docs, skipped = defend.convert_bundle(Path(args.ecar), rebase)
+    out = Path(args.out or DATASETS / "out" / "defend")
+    counts = defend.write_ndjson(docs, out)
+    for ds, n in sorted(counts.items()):
+        info(f"{ds}: {n} documents")
+    for what, n in skipped.most_common():
+        info(f"not mapped: {what} ({n})")
+    info(f"written to {out}")
+    if args.compare:
+        real = []
+        for f in Path().glob(args.compare):
+            with f.open(encoding="utf-8") as fh:
+                real.extend(json.loads(line) for line in fh if line.strip())
+        rep = defend.compare((d for _, d in docs), real)
+        for ds, r in rep.items():
+            info(f"{ds}: {r['covered']}/{r['common_real_fields']} common real fields covered "
+                 f"({r['mirror_docs']} mirror / {r['real_docs']} real docs)")
+            if r["missing"]:
+                info("   missing: " + ", ".join(r["missing"][:40]))
+            if r["extra"]:
+                info("   not in real: " + ", ".join(r["extra"]))
+    return 0
+
+
 def cmd_dataset(args) -> int:
+    if args.action == "defend":
+        return cmd_defend(args)
     cfg = resolve(args.scenario) if args.scenario else load_resolved()
     secrets = load_secrets()
     vms = enabled_vms(cfg)
@@ -249,7 +281,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_scenario)
 
     ds = sub.add_parser("dataset", help="generate labeled telemetry datasets headlessly")
-    ds.add_argument("action", choices=["run"])
+    ds.add_argument("action", choices=["run", "defend"])
     ds.add_argument("--scenario", "-s")
     ds.add_argument("--technique", "-t", action="append", help="ATT&CK id (repeatable)")
     ds.add_argument("--host", action="append", help="victim VM name (repeatable)")
@@ -260,6 +292,10 @@ def build_parser() -> argparse.ArgumentParser:
     ds.add_argument("--pre", type=int, default=30, help="seconds of telemetry before execution")
     ds.add_argument("--post", type=int, default=120, help="seconds of telemetry after execution")
     ds.add_argument("--lag", type=int, default=60, help="seconds to wait for ingestion before querying")
+    ds.add_argument("--ecar", help="defend: EvidenceForge bundle data/ folder holding per-host ecar.json")
+    ds.add_argument("--out", help="defend: output folder for the NDJSON bulk files")
+    ds.add_argument("--rebase-now", action="store_true", help="defend: shift timestamps so the bundle starts now")
+    ds.add_argument("--compare", help="defend: glob of real events.json files to diff field coverage against")
     ds.set_defaults(func=cmd_dataset)
     return p
 
