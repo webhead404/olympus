@@ -17,9 +17,10 @@ Olympus-side adapters. Fork vs. dependency is undecided.
 - [ ] **Scenario compiler.** Turn Olympus scenarios into EvidenceForge
       storylines driven by Atomic Red Team / Caldera. Largest item. First read
       EvidenceForge's scenario reference.
-- [ ] **Other log sources into Elasticsearch.** Only eCAR is converted. Sysmon,
-      Windows Security, Zeek, Snort, ASA, syslog and proxy/web logs are not
-      loaded. Plan: use Elastic's own integration pipelines. Source-by-source
+- [ ] **Other log sources into Elasticsearch.** eCAR (Defend) and, through
+      `olympus dataset forge`, Zeek, ASA and Snort are loaded. Sysmon, Windows
+      Security (needs XML to `winlog` conversion), web, syslog/UFW and proxy are
+      not. Plan: use Elastic's own integration pipelines. Source-by-source
       mapping and approach: `datasets/evidenceforge-elastic-mapping.md`.
 - [ ] **Scenario authoring and packs.**
 - [ ] **Fork or dependency decision** for EvidenceForge (it has no plugin

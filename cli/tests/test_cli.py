@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from olympus import core, dataset, defend  # noqa: E402
+from olympus import core, dataset, defend, forge  # noqa: E402
 from olympus.__main__ import build_parser  # noqa: E402
 
 CFG = {
@@ -164,6 +164,80 @@ class DefendTests(unittest.TestCase):
         self.assertEqual(rep["covered"], 1)
 
 
+class ForgeTests(unittest.TestCase):
+    def test_prepare_zeek_drops_empty_strings(self):
+        out = json.loads(forge.prepare_line("zeek", '{"ts":1.5,"certificate.exponent":"","id":"F1"}', 2024))
+        self.assertEqual(out, {"ts": 1.5, "id": "F1"})
+
+    def test_prepare_asa_and_snort_gain_a_year(self):
+        asa = "<166>May 14 12:00:18 fw %ASA-6-302013: Built inbound TCP connection 1"
+        self.assertTrue(forge.prepare_line("cisco_asa", asa, 2024).startswith("<166>May 14 2024 12:00:18 fw"))
+        self.assertTrue(forge.prepare_line("cisco_asa", "May  4 12:00:18 fw x", 2024).startswith("May  4 2024 12:00:18"))
+        snort = "05/14-12:03:12.038830  [**] [1:384:1] PING [**]"
+        self.assertTrue(forge.prepare_line("snort", snort, 2024).startswith("05/14/24-12:03:12.038830"))
+
+    def test_sources_and_filters(self):
+        self.assertEqual({p for _, p, _ in forge._wanted({"asa"})}, {"cisco_asa"})
+        self.assertEqual(len(forge._wanted(None)), len(forge.SOURCES))
+        with self.assertRaises(core.OlympusError):
+            forge._wanted({"nope"})
+
+    def make_bundle(self, root: Path):
+        (root / "data" / "zeek-1").mkdir(parents=True)
+        (root / "data" / "fw").mkdir()
+        (root / "COLLECTION_PROFILE.json").write_text(
+            json.dumps({"collection_window": {"start": "2024-05-14T12:00:00Z"}}), encoding="utf-8")
+        (root / "data" / "zeek-1" / "conn.json").write_text('{"ts":1.0,"uid":"C1"}\n\n{"ts":2.0,"uid":"C2"}\n', encoding="utf-8")
+        (root / "data" / "fw" / "cisco_asa.log").write_text("May 14 12:00:18 fw %ASA-6-302013: x\n", encoding="utf-8")
+
+    def test_records_and_documents(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.make_bundle(root)
+            recs = list(forge.records(root))
+            self.assertEqual([(r[0], r[1], r[2]) for r in recs],
+                             [("zeek", "connection", "zeek-1")] * 2 + [("cisco_asa", "log", "fw")])
+            self.assertEqual(len(list(forge.records(root, {"zeek"}, limit=1))), 1)
+            start = forge.collection_start(root)
+            doc = forge.document(*recs[2], start.year, "evidenceforge", start)
+            self.assertEqual(doc["data_stream"]["dataset"], "cisco_asa.log")
+            self.assertIn("May 14 2024 12:00:18", doc["message"])
+            self.assertEqual(doc["labels"]["olympus_source"], "evidenceforge")
+
+    def test_purge_refuses_default(self):
+        with self.assertRaises(core.OlympusError):
+            forge.purge(None, "default")
+        with self.assertRaises(core.OlympusError):
+            forge.ingest(None, Path("."), Path("."), "default")
+
+    def test_install_wraps_and_templates_pipelines(self):
+        class FakeEs:
+            def __init__(self):
+                self.puts = {}
+            def call(self, method, path, body=None):
+                self.puts[path] = body
+                return {}
+        with tempfile.TemporaryDirectory() as d:
+            pkg = Path(d) / "snort"
+            pipes = pkg / "data_stream" / "log" / "elasticsearch" / "ingest_pipeline"
+            pipes.mkdir(parents=True)
+            (pkg / "manifest.yml").write_text('name: snort\nversion: "1.2.3"\n', encoding="utf-8")
+            (pipes / "default.yml").write_text('processors:\n- pipeline:\n    name: \'{{ IngestPipeline "json" }}\'\n', encoding="utf-8")
+            (pipes / "json.yml").write_text("processors: []\n", encoding="utf-8")
+            try:
+                import yaml  # noqa: F401
+            except ImportError:
+                self.skipTest("PyYAML not installed")
+            es = FakeEs()
+            ids = forge.install_pipelines(es, Path(d), forge._wanted({"snort"}), offset_ms=1000)
+            self.assertEqual(ids[("snort", "log")], "olympus-evidenceforge-snort.log")
+            self.assertEqual(es.puts["/_ingest/pipeline/logs-snort.log-1.2.3"]["processors"][0]["pipeline"]["name"],
+                             "logs-snort.log-1.2.3-json")
+            wrapper = es.puts["/_ingest/pipeline/olympus-evidenceforge-snort.log"]["processors"]
+            self.assertEqual(wrapper[0]["pipeline"]["name"], "logs-snort.log-1.2.3")
+            self.assertEqual(wrapper[1]["script"]["params"]["offset_ms"], 1000)
+
+
 class ParserTests(unittest.TestCase):
     def test_commands_parse(self):
         p = build_parser()
@@ -172,6 +246,8 @@ class ParserTests(unittest.TestCase):
         a = p.parse_args(["dataset", "run", "-t", "T1082", "-t", "T1059.001"])
         self.assertEqual(a.technique, ["T1082", "T1059.001"])
         self.assertEqual(p.parse_args(["dataset", "defend", "--ecar", "x", "--rebase-now"]).action, "defend")
+        a = p.parse_args(["dataset", "forge", "--bundle", "b", "--packages", "p", "--only", "zeek,asa"])
+        self.assertEqual((a.action, a.bundle, a.only), ("forge", "b", "zeek,asa"))
 
 
 if __name__ == "__main__":

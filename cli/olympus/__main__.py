@@ -10,7 +10,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import dataset, defend
+from . import dataset, defend, forge
 from .core import (ANSIBLE, PACKER, REPO, OlympusError, enabled_vms, host_arch, host_os,
                    info, list_scenarios, load_resolved, load_secrets, render_inventory, resolve, run,
                    vagrant, which)
@@ -231,9 +231,47 @@ def cmd_defend(args) -> int:
     return 0
 
 
+def cmd_forge(args) -> int:
+    from datetime import datetime, timezone
+    from pathlib import Path
+    if not args.bundle:
+        raise OlympusError("dataset forge needs --bundle, the root of an EvidenceForge output folder")
+    if not args.packages:
+        raise OlympusError("dataset forge needs --packages, the packages/ folder of an elastic/integrations checkout "
+                           "(git clone --depth 1 --filter=blob:none --sparse https://github.com/elastic/integrations, "
+                           "then git sparse-checkout set packages/zeek packages/cisco_asa packages/snort)")
+    only = set(args.only.split(",")) if args.only else None
+    cfg, secrets = (resolve(args.scenario) if args.scenario else load_resolved()), load_secrets()
+    vms = enabled_vms(cfg)
+    if "elastomic" not in vms:
+        raise OlympusError("loading needs the elastomic detection node in the lab")
+    es = dataset.Elastic(vms["elastomic"]["ip"], cfg["detect"]["share_port"], secrets["elastic_password"])
+    bundle, packages = Path(args.bundle), Path(args.packages)
+    if args.purge:
+        info(f"deleted {forge.purge(es, args.namespace, only)} data streams")
+        if not args.ingest:
+            return 0
+    if not args.ingest:  # dry run: simulate a sample, index nothing
+        bad = 0
+        for ds, r in sorted(forge.check(es, packages, bundle, only).items()):
+            info(f"{ds}: {r['ok']}/{r['sent']} sample records parse" + (f"; {r['errors']}" if r["failed"] else ""))
+            bad += r["failed"]
+        info("dry run, nothing indexed; add --ingest to load everything" if not bad else f"{bad} sample records failed")
+        return 0 if not bad else 1
+    rebase = datetime.now(timezone.utc) if args.rebase_now else None
+    done, errors = forge.ingest(es, packages, bundle, args.namespace, only, rebase)
+    for index, n in sorted(done.items()):
+        info(f"indexed {n} into {index}")
+    if errors:
+        raise OlympusError("bulk errors, e.g.: " + "; ".join(errors))
+    return 0
+
+
 def cmd_dataset(args) -> int:
     if args.action == "defend":
         return cmd_defend(args)
+    if args.action == "forge":
+        return cmd_forge(args)
     cfg = resolve(args.scenario) if args.scenario else load_resolved()
     secrets = load_secrets()
     vms = enabled_vms(cfg)
@@ -298,7 +336,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_scenario)
 
     ds = sub.add_parser("dataset", help="generate labeled telemetry datasets headlessly")
-    ds.add_argument("action", choices=["run", "defend"])
+    ds.add_argument("action", choices=["run", "defend", "forge"])
     ds.add_argument("--scenario", "-s")
     ds.add_argument("--technique", "-t", action="append", help="ATT&CK id (repeatable)")
     ds.add_argument("--host", action="append", help="victim VM name (repeatable)")
@@ -315,6 +353,9 @@ def build_parser() -> argparse.ArgumentParser:
     ds.add_argument("--ingest", action="store_true", help="defend: bulk-load the documents into the lab's Elasticsearch")
     ds.add_argument("--purge", action="store_true", help="defend: delete the mirrored data streams first")
     ds.add_argument("--namespace", default=defend.NAMESPACE_DEFAULT, help="defend: data stream namespace (default evidenceforge)")
+    ds.add_argument("--bundle", help="forge: root of an EvidenceForge output folder (holds data/ and COLLECTION_PROFILE.json)")
+    ds.add_argument("--packages", help="forge: packages/ folder of an elastic/integrations checkout")
+    ds.add_argument("--only", help="forge: comma list of sources: zeek, asa, snort (default all)")
     ds.add_argument("--compare", help="defend: glob of real events.json files to diff field coverage against")
     ds.set_defaults(func=cmd_dataset)
     return p

@@ -53,3 +53,44 @@ Defend data in `default`. Security rules and Kibana's `logs-*` views include it.
 data streams (it refuses the `default` namespace). The mirrored documents also carry
 `labels.olympus_source`, but Defend's template doesn't index `labels`, so the namespace is the handle.
 `olympus up --provider virtualbox elastomic` brings up the detection node if the lab is off.
+
+## EvidenceForge sources through Elastic integrations (prototype)
+
+`olympus dataset forge` loads the non-EDR EvidenceForge sources (Zeek, Cisco ASA, Snort) into the lab's
+Elasticsearch through the real ingest pipelines of the matching Elastic integrations, so the documents
+carry the same ECS fields an Elastic Agent would produce. Nothing is mapped by hand. See
+[evidenceforge-elastic-mapping.md](evidenceforge-elastic-mapping.md) for the source-by-source analysis.
+
+The pipelines are read from a checkout of `elastic/integrations` (Elastic License 2.0; not copied into
+this repository) and need PyYAML (`pip install pyyaml`):
+
+```powershell
+git clone --depth 1 --filter=blob:none --sparse https://github.com/elastic/integrations ../integrations
+git -C ../integrations sparse-checkout set packages/zeek packages/cisco_asa packages/snort
+```
+
+```powershell
+./olympus up --provider virtualbox elastomic
+# dry run: simulate a sample of every source through its pipeline, index nothing
+./olympus dataset forge --bundle <evidenceforge output> --packages ../integrations/packages
+# load everything, shifted so the bundle starts now
+./olympus dataset forge --bundle <evidenceforge output> --packages ../integrations/packages --ingest --rebase-now
+# remove it again (only this tool's data streams in the namespace)
+./olympus dataset forge --purge --bundle <evidenceforge output> --packages ../integrations/packages
+```
+
+`--only zeek,asa,snort` limits the sources; `--namespace` (default `evidenceforge`) names the data
+streams, `logs-<package>.<dataset>-<namespace>`. Loading into `default` is refused.
+
+What the adapter does: wraps each raw line the way an Agent log input would (`message`, `data_stream.*`,
+`host.name` = the sensor, `log.file.path`), restores the year ASA and Snort lines leave out, drops the
+empty strings EvidenceForge writes where Zeek omits a field, and runs the integration pipeline through a
+small wrapper that shifts timestamps for `--rebase-now`. It reads the bundle's `COLLECTION_PROFILE.json`
+for the start time.
+
+Tested against the branch-office bundle: all 16,252 records (Zeek 9,431, ASA 6,767, Snort 56) loaded with no pipeline errors, and the attacker IP
+in the bundle shows up in ASA, Zeek, Snort and the Defend mirror alike.
+Limits: no index templates or mappings from the packages (the built-in `logs-*-*` template and ECS dynamic
+mappings apply), no Sysmon / Windows Security / web / proxy / syslog yet, and Defend and forge use their
+own rebase anchors (first eCAR event vs collection window start), so a load of each can differ by a few
+seconds. Load both in the same session to keep them aligned.

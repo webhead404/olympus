@@ -108,7 +108,10 @@ Findings:
 - Not yet tested: Sysmon and Windows Security (need the XML conversion first),
   nginx/Apache, UFW syslog, proxy.
 
-## Proposed approach (not started)
+## Approach
+
+Implemented for Zeek, ASA and Snort as `olympus dataset forge` (see datasets/README.md).
+The rest of the plan below still applies to the other sources.
 
 1. Add an Elastic target next to EF's `default` / `sof-elk` / `splunk` ones as
    an Olympus-side adapter (`olympus dataset ingest`), not a fork. Per source:
