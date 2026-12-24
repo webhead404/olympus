@@ -19,7 +19,8 @@ Olympus-side adapters. Fork vs. dependency is undecided.
       EvidenceForge's scenario reference.
 - [ ] **Other log sources into Elasticsearch.** Only eCAR is converted. Sysmon,
       Windows Security, Zeek, Snort, ASA, syslog and proxy/web logs are not
-      loaded. Plan: use Elastic's own integration pipelines.
+      loaded. Plan: use Elastic's own integration pipelines. Source-by-source
+      mapping and approach: `datasets/evidenceforge-elastic-mapping.md`.
 - [ ] **Scenario authoring and packs.**
 - [ ] **Fork or dependency decision** for EvidenceForge (it has no plugin
       interface; its architecture doc says it is not a public Python API).
