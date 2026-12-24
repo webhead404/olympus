@@ -29,6 +29,7 @@
 - New: `packer/wsl/build.sh` builds boxes from WSL2 on Windows with `--provider virtualbox|vmware|qemu`.
   VirtualBox and VMware drive the Windows install (a path translator and an SSH/WinRM relay for
   VirtualBox, the Windows Packer plus an `xorriso` shim for VMware); QEMU runs natively on WSL's KVM.
+- New: a QEMU build of `windows11` (x86_64, UEFI via OVMF, SATA/e1000e) for libvirt; template validates, build not yet run.
 - Update: the x86_64 QEMU box is built with BIOS rather than UEFI, because vagrant-libvirt cannot select
   UEFI firmware and a UEFI box hangs at "Booting from Hard Disk". aarch64 stays UEFI.
 - Update: `packer/ci/bootstrap-runner.sh` installs QEMU and puts the user in the `kvm` group.

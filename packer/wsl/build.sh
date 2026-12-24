@@ -5,7 +5,7 @@
 #
 # virtualbox (default): Packer runs in WSL and drives Windows VirtualBox through bin/VBoxManage.
 # vmware: runs the Windows packer.exe, so paths in extra arguments must be Windows paths.
-# qemu: Packer and QEMU both run in WSL (rocky9 and elastomic only), and the box is for libvirt.
+# qemu: Packer and QEMU both run in WSL, and the box is for libvirt (windows11 needs OVMF: apt install ovmf).
 # Boxes are written to packer/_output. See packer/README.md "Building from WSL".
 set -euo pipefail
 
@@ -33,7 +33,7 @@ esac
 only="$provider-iso.*"
 case $provider in
   virtualbox | vmware) ;;
-  qemu) only="qemu.*"; [[ $box != windows11 ]] || die "there is no QEMU build of windows11" ;;
+  qemu) only="qemu.*" ;;
   *) die "$usage" ;;
 esac
 

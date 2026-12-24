@@ -87,7 +87,8 @@ needs Packer 1.16 or newer. The script supplies the CD tool itself (Packer calls
 through [`wsl/win`](wsl/win)), so only `xorriso` has to be installed in WSL. For `virtualbox`, no firewall or
 `.wslconfig` changes are needed:
 
-* **`qemu`** builds the Linux boxes (`rocky9`, `elastomic`) as libvirt boxes, which only run on a Linux
+* **`qemu`** builds `rocky9`, `elastomic` and `windows11` (x86_64 only, needs `ovmf`; installed on SATA and e1000e so no
+  VirtIO disc is needed, and untested so far) as libvirt boxes, which only run on a Linux
   host with `vagrant-libvirt`. It needs KVM, which WSL2 provides only after `kvm_intel` is loaded, and
   `/dev/kvm` must be openable by your user. After each WSL restart, from PowerShell:
   `wsl -d Ubuntu-24.04 -u root -- sh -c 'modprobe kvm_intel && chmod 666 /dev/kvm'`

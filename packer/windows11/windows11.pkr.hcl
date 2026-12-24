@@ -10,6 +10,7 @@ packer {
   required_plugins {
     vmware     = { source = "github.com/hashicorp/vmware", version = ">= 1.1.0" }
     virtualbox = { source = "github.com/hashicorp/virtualbox", version = ">= 1.1.1" }
+    qemu       = { source = "github.com/hashicorp/qemu", version = ">= 1.1.0" }
     vagrant    = { source = "github.com/hashicorp/vagrant", version = ">= 1.1.7" }
   }
 }
@@ -92,8 +93,42 @@ source "virtualbox-iso" "windows11" {
   shutdown_command     = "shutdown /s /t 10 /f /d p:4:1 /c \"Packer shutdown\""
 }
 
+# x86_64 only, for libvirt (vagrant-libvirt). SATA and e1000e use drivers Windows already has, so the
+# install needs no VirtIO driver disc; the answer file's LabConfig bypass stands in for a TPM. UEFI comes
+# from OVMF (Debian/Ubuntu: apt install ovmf), without Secure Boot.
+source "qemu" "windows11" {
+  vm_name           = "${local.box_name}.qcow2"
+  output_directory  = "output-qemu-windows11"
+  qemu_binary       = "qemu-system-x86_64"
+  machine_type      = "q35"
+  cpu_model         = var.qemu_accelerator == "tcg" ? "max" : "host"
+  accelerator       = var.qemu_accelerator
+  efi_boot          = true
+  efi_firmware_code = var.qemu_efi_x86_64_code
+  efi_firmware_vars = var.qemu_efi_x86_64_vars
+  iso_url           = var.iso_url
+  iso_checksum      = var.iso_checksum
+  cpus              = var.cpus
+  memory            = var.memory
+  disk_size         = var.disk_size
+  format            = "qcow2"
+  disk_interface    = "sata"
+  net_device        = "e1000e"
+  cd_content        = local.cd_content
+  cd_files          = local.cd_files
+  cd_label          = "OLYMPUS"
+  headless          = var.headless
+  boot_wait         = "2s"
+  boot_command      = local.boot_command
+  communicator      = "winrm"
+  winrm_username    = "vagrant"
+  winrm_password    = "vagrant"
+  winrm_timeout     = local.winrm_timeout
+  shutdown_command  = "shutdown /s /t 10 /f /d p:4:1 /c \"Packer shutdown\""
+}
+
 build {
-  sources = ["source.vmware-iso.windows11", "source.virtualbox-iso.windows11"]
+  sources = ["source.vmware-iso.windows11", "source.virtualbox-iso.windows11", "source.qemu.windows11"]
 
   provisioner "powershell" {
     elevated_user     = "vagrant"

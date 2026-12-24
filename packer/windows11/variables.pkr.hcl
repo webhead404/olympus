@@ -43,13 +43,25 @@ variable "elastic_version" {
 variable "qemu_efi_aarch64" {
   type        = string
   default     = null
-  description = "Unused here (no QEMU Windows build); declared for the shared var file."
+  description = "Unused here (the QEMU Windows build is x86_64 only); declared for the shared var file."
 }
 
 variable "qemu_accelerator" {
   type        = string
   default     = null
-  description = "Unused here (no QEMU Windows build); declared for the shared var file."
+  description = "QEMU accelerator: kvm (Linux), hvf (macOS) or tcg (emulation, slow)."
+}
+
+variable "qemu_efi_x86_64_code" {
+  type        = string
+  default     = "/usr/share/OVMF/OVMF_CODE_4M.fd"
+  description = "OVMF firmware code (no Secure Boot) for the QEMU build."
+}
+
+variable "qemu_efi_x86_64_vars" {
+  type        = string
+  default     = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+  description = "OVMF variable store template for the QEMU build."
 }
 
 variable "headless" {
