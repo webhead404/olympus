@@ -3,12 +3,12 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from olympus import core, dataset, defend, forge  # noqa: E402
+from olympus import core, dataset, defend, forge, truth  # noqa: E402
 from olympus.__main__ import build_parser  # noqa: E402
 
 CFG = {
@@ -307,6 +307,81 @@ class ForgeTests(unittest.TestCase):
             self.assertEqual(len(wrapper), 1)
 
 
+class TruthTests(unittest.TestCase):
+    WHEN = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+    def q(self, fmt, selector, host="dc-bo-01", sensor=False, until=None):
+        return truth.build_query(fmt, "ns", host, sensor, selector, self.WHEN, 2.0, until)
+
+    @staticmethod
+    def terms(query):
+        out = []
+        def walk(n):
+            if isinstance(n, dict):
+                if "term" in n:
+                    out.append(n["term"])
+                for v in n.values():
+                    walk(v)
+            elif isinstance(n, list):
+                for v in n:
+                    walk(v)
+        walk(query)
+        return out
+
+    def test_zeek_selector_maps_to_ecs_and_skips_host_for_sensors(self):
+        index, query, approx = self.q("zeek_http", {"uid": "C1", "trans_depth": 1}, "zeek-bo-core", sensor=True)
+        self.assertEqual(index, "logs-zeek.http-ns")
+        self.assertIn({"zeek.session_id": "C1"}, self.terms(query))
+        self.assertIn({"zeek.http.trans_depth": "1"}, self.terms(query))
+        self.assertNotIn("prefix", json.dumps(query))
+        self.assertFalse(approx)
+
+    def test_asa_matches_either_orientation(self):
+        _, query, _ = self.q("cisco_asa", {"msg_id": 302014, "src_ip": "1.1.1.1", "src_port": 5, "dst_ip": "2.2.2.2", "dst_port": 80},
+                             "fw", sensor=True)
+        t = self.terms(query)
+        self.assertIn({"source.ip": "1.1.1.1"}, t)
+        self.assertIn({"source.ip": "2.2.2.2"}, t)  # the swapped reading
+        self.assertIn({"event.code": "302014"}, t)
+
+    def test_sysmon_and_security_field_quirks(self):
+        _, q1, _ = self.q("windows_event_sysmon", {"EventID": 3, "Initiated": "false", "DestAddress|DestinationIp": "10.0.0.1"})
+        self.assertIn({"network.direction": "ingress"}, self.terms(q1))
+        self.assertIn({"destination.ip": "10.0.0.1"}, self.terms(q1))
+        _, q2, _ = self.q("windows_event_security", {"EventID": 4688, "ProcessId": 7, "NewProcessId": 9})
+        t = self.terms(q2)
+        self.assertIn({"process.parent.pid": "7"}, t)  # the creator, not the new process
+        self.assertIn({"process.pid": "9"}, t)
+        self.assertIn("prefix", json.dumps(q2))        # host filter, case-insensitive
+
+    def test_ecar_mapping_and_approximation(self):
+        index, query, approx = self.q("ecar", {"object": "FLOW", "action": "CONNECT", "direction": "INBOUND",
+                                               "src_ip": "1.1.1.1", "dst_port": 445})
+        self.assertEqual(index, "logs-endpoint.events.network-ns")
+        self.assertIn({"event.action": "connection_accepted"}, self.terms(query))
+        self.assertFalse(approx)
+        _, q2, a2 = self.q("ecar", {"object": "PROCESS", "action": "CREATE", "objectID": "u-1", "pid": 4})
+        self.assertIn({"process.entity_id": defend.Host("dc-bo-01", "").entity("u-1")}, self.terms(q2))
+        self.assertFalse(a2)
+        _, _, a3 = self.q("ecar", {"object": "MODULE", "action": "LOAD", "objectID": "m-1", "pid": 4})
+        self.assertTrue(a3)  # the mirror carries no module ids, so the match is only "same host, pid and time"
+        self.assertIsInstance(self.q("ecar", {"object": "PROCESS", "action": "OPEN"}), str)
+
+    def test_unknown_selector_and_format_are_reported(self):
+        self.assertIsInstance(self.q("zeek_conn", {"nope": 1}, sensor=True), str)
+        self.assertIsInstance(self.q("syslog", {"app_name": "sshd"}), str)
+
+    def test_later_instants_widen_the_window(self):
+        _, narrow, _ = self.q("zeek_conn", {"uid": "C"}, sensor=True)
+        _, wide, _ = self.q("zeek_conn", {"uid": "C"}, sensor=True, until=self.WHEN + timedelta(hours=1))
+        rng = lambda q: q["bool"]["filter"][-1]["range"]["@timestamp"]["lte"]
+        self.assertGreater(rng(wide), rng(narrow))
+
+    def test_purge_refuses_default(self):
+        with self.assertRaises(core.OlympusError):
+            truth.purge(None, "default")
+
+
 class ParserTests(unittest.TestCase):
     def test_commands_parse(self):
         p = build_parser()
@@ -317,6 +392,7 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(p.parse_args(["dataset", "defend", "--ecar", "x", "--rebase-now"]).action, "defend")
         a = p.parse_args(["dataset", "forge", "--bundle", "b", "--packages", "p", "--only", "zeek,asa"])
         self.assertEqual((a.action, a.bundle, a.only), ("forge", "b", "zeek,asa"))
+        self.assertEqual(p.parse_args(["dataset", "truth", "--bundle", "b", "--no-label"]).no_label, True)
 
 
 if __name__ == "__main__":

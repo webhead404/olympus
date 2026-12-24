@@ -327,6 +327,9 @@ def ingest(es, packages: Path, bundle: Path, namespace: str = NAMESPACE_DEFAULT,
             flush()
     flush()
     es.call("POST", f"/logs-*-{namespace}/_refresh")
+    if not errors:
+        from .truth import write_meta
+        write_meta(es, namespace, "forge", offset)
     return dict(done), errors[:5]
 
 

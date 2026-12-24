@@ -103,3 +103,43 @@ Limits: no index templates or mappings from the packages (the built-in `logs-*-*
 mappings apply), no web / proxy / syslog yet, and Defend and forge use their
 own rebase anchors (first eCAR event vs collection window start), so a load of each can differ by a few
 seconds. Load both in the same session to keep them aligned.
+
+## Ground truth: the answer key and labels (prototype)
+
+EvidenceForge records, for every storyline occurrence, which records each source should contain and how to
+find them in that source's own terms (Zeek `uid`, ASA `msg_id`, Sysmon `EventID`/`ProcessId`, eCAR
+`object`/`action`, ...). `olympus dataset truth` turns those expectations into queries against what
+`dataset defend` and `dataset forge` loaded, then writes two things:
+
+- an **answer key**, the index `olympus-groundtruth-<namespace>`: one document per occurrence with the
+  storyline, the activity ("Attacker obtains a shell on the web server..."), the outcome (completed, failed,
+  prevented) and, per source, whether the expected record was found, missing, correctly absent, or not
+  checked, plus the ids of the matching documents;
+- **labels** on the matching log documents: `labels.evidenceforge_occurrence`, `_storyline` and `_outcome`.
+  Anything unlabeled is background, since EvidenceForge only labels the storyline and red-herring
+  occurrences. Elastic Defend's index template is `dynamic: false`, so the labels on the mirror documents
+  stay in `_source` and cannot be searched; use the answer key to find them.
+
+```powershell
+# load both with the same session, so each records the time shift it applied
+./olympus dataset defend --ecar <bundle>/data --rebase-now --ingest --purge
+./olympus dataset forge --bundle <bundle> --packages ../integrations/packages --rebase-now --ingest --purge
+./olympus dataset truth --bundle <bundle>
+```
+
+`--no-label` builds the answer key only; `--purge` deletes it. The loaders write the offset they applied
+into the answer-key index (`meta-forge`, `meta-defend`) so the link step can find the same instants; load
+again after a purge and rerun `truth`.
+
+Statuses per expectation: `found`, `found_approx` (an identifier the mirror does not carry, such as a module
+or session id, was dropped, so only host, pid and time matched; not labeled), `partial` (some requirements of
+the expectation found, e.g. connection built but no teardown), `missing` (the source is loaded but the record
+is not there), `absent_ok` (EvidenceForge expected the source not to see it, and it did not), `unexpected`,
+`not_loaded` (web, proxy and syslog are not loaded yet, nor are Linux endpoints in the Defend mirror) and
+`not_checked`.
+
+Branch-office bundle: all 182 occurrences link. Every expectation for Zeek, ASA, Snort, Sysmon and Windows
+Security is found (the 109 ASA ones only once either orientation of the connection is accepted), and all 53
+"should be absent" expectations are absent. The 11 `missing` ones are real mirror gaps the check exposed:
+eCAR flows of Linux hosts and flows of the `System` process, which the Windows-only mirror skips.
+

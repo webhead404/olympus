@@ -10,7 +10,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import dataset, defend, forge
+from . import dataset, defend, forge, truth
 from .core import (ANSIBLE, PACKER, REPO, OlympusError, enabled_vms, host_arch, host_os,
                    info, list_scenarios, load_resolved, load_secrets, render_inventory, resolve, run,
                    vagrant, which)
@@ -201,7 +201,8 @@ def cmd_defend(args) -> int:
     if not args.ecar:
         raise OlympusError("dataset defend needs --ecar, the data/ folder of an EvidenceForge bundle")
     rebase = datetime.now(timezone.utc) if args.rebase_now else None
-    docs, skipped = defend.convert_bundle(Path(args.ecar), rebase, args.namespace)
+    shift: dict = {}
+    docs, skipped = defend.convert_bundle(Path(args.ecar), rebase, args.namespace, shift)
     out = Path(args.out or DATASETS / "out" / "defend")
     counts = defend.write_ndjson(docs, out)
     for ds, n in sorted(counts.items()):
@@ -215,6 +216,7 @@ def cmd_defend(args) -> int:
             info(f"indexed {n} into logs-{ds}-{args.namespace}")
         if errors:
             raise OlympusError("bulk errors, e.g.: " + "; ".join(errors))
+        truth.write_meta(es, args.namespace, "defend", shift["offset_ms"])
     if args.compare:
         real = []
         for f in Path().glob(args.compare):
@@ -267,9 +269,34 @@ def cmd_forge(args) -> int:
     return 0
 
 
+def cmd_truth(args) -> int:
+    from pathlib import Path
+    cfg, secrets = (resolve(args.scenario) if args.scenario else load_resolved()), load_secrets()
+    vms = enabled_vms(cfg)
+    if "elastomic" not in vms:
+        raise OlympusError("linking needs the elastomic detection node in the lab")
+    es = dataset.Elastic(vms["elastomic"]["ip"], cfg["detect"]["share_port"], secrets["elastic_password"])
+    if args.purge:
+        info("deleted the answer key" if truth.purge(es, args.namespace) else "no answer key to delete")
+        if not args.bundle:
+            return 0
+    if not args.bundle:
+        raise OlympusError("dataset truth needs --bundle, the root of an EvidenceForge output folder")
+    rep = truth.link(es, Path(args.bundle), args.namespace, label=not args.no_label)
+    info(f"{rep['occurrences']} occurrences linked; answer key: {truth.index_name(args.namespace)}")
+    for src, counts in sorted(rep["by_source"].items()):
+        info(f"  {src}: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    info("total: " + ", ".join(f"{k} {v}" for k, v in sorted(rep["summary"].items())))
+    if not args.no_label:
+        info(f"labelled {rep['labelled_documents']} log documents (labels.evidenceforge_*)")
+    return 0
+
+
 def cmd_dataset(args) -> int:
     if args.action == "defend":
         return cmd_defend(args)
+    if args.action == "truth":
+        return cmd_truth(args)
     if args.action == "forge":
         return cmd_forge(args)
     cfg = resolve(args.scenario) if args.scenario else load_resolved()
@@ -336,7 +363,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_scenario)
 
     ds = sub.add_parser("dataset", help="generate labeled telemetry datasets headlessly")
-    ds.add_argument("action", choices=["run", "defend", "forge"])
+    ds.add_argument("action", choices=["run", "defend", "forge", "truth"])
     ds.add_argument("--scenario", "-s")
     ds.add_argument("--technique", "-t", action="append", help="ATT&CK id (repeatable)")
     ds.add_argument("--host", action="append", help="victim VM name (repeatable)")
@@ -356,6 +383,7 @@ def build_parser() -> argparse.ArgumentParser:
     ds.add_argument("--bundle", help="forge: root of an EvidenceForge output folder (holds data/ and COLLECTION_PROFILE.json)")
     ds.add_argument("--packages", help="forge: packages/ folder of an elastic/integrations checkout")
     ds.add_argument("--only", help="forge: comma list of sources: zeek, asa, snort (default all)")
+    ds.add_argument("--no-label", action="store_true", help="truth: build the answer key but do not label the log documents")
     ds.add_argument("--compare", help="defend: glob of real events.json files to diff field coverage against")
     ds.set_defaults(func=cmd_dataset)
     return p

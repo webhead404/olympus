@@ -10,10 +10,14 @@ EvidenceForge-style labeled output, with the data loaded into Elasticsearch.
 EvidenceForge is currently an outside install (`~/EvidenceForge` in WSL) with
 Olympus-side adapters. Fork vs. dependency is undecided.
 
-- [ ] **Ground-truth link (suggested next).** Tie `GROUND_TRUTH.json` and
-      `GROUND_TRUTH_EVENTS.jsonl` to the mirrored Defend documents so datasets
-      are labeled, not just generated. eCAR rows carry no direct reference to
-      ground-truth occurrences, so this needs a join key.
+- [x] **Ground-truth link** (`olympus dataset truth`): answer-key index and
+      labels for Zeek, ASA, Snort, Sysmon, Windows Security and the Defend
+      mirror. Remaining: label the web, proxy and syslog sources once they are
+      loaded; carry module, file and session ids through the Defend mirror so
+      the 25 `found_approx` expectations become exact; fix the 11 `missing`
+      (Linux eCAR flows, `System` process flows); make `labels.*` searchable on
+      Defend documents; use `ground_truth_events` to score detection rules
+      (did a rule fire on each labeled event).
 - [ ] **Scenario compiler.** Turn Olympus scenarios into EvidenceForge
       storylines driven by Atomic Red Team / Caldera. Largest item. First read
       EvidenceForge's scenario reference.

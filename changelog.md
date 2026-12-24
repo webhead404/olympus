@@ -19,6 +19,8 @@
 - New: `olympus dataset forge` loads EvidenceForge Zeek, Cisco ASA and Snort data into Elasticsearch through the
   Elastic integrations' own ingest pipelines (prototype); Sysmon and Windows Security XML are converted to winlog
   documents first.
+- New: `olympus dataset truth` links EvidenceForge's ground truth to the loaded documents: an answer-key index per
+  occurrence plus `labels.evidenceforge_*` on the matching logs (prototype).
 - New: scenario framework (`scenarios/*.yml`) and headless dataset runner that exports in OTRF
   Security-Datasets style.
 - New: `packer/wsl/build.sh` builds boxes from WSL2 on Windows with `--provider virtualbox|vmware|qemu`.

@@ -89,8 +89,8 @@ def bulk(es: Elastic, lines: list[str]) -> tuple[int, list[str]]:
             res = json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise OlympusError(f"Elasticsearch POST /_bulk: {e.code} {e.read()[:300]!r}") from e
-    errors = [f"{item['create'].get('status')} {json.dumps(item['create']['error'])[:200]}"
-              for item in res["items"] if item["create"].get("error")]
+    results = [next(iter(item.values())) for item in res["items"]]  # create / index / update, one key each
+    errors = [f"{r.get('status')} {json.dumps(r['error'])[:200]}" for r in results if r.get("error")]
     return len(res["items"]) - len(errors), errors[:3]
 
 

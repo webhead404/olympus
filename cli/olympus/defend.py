@@ -254,9 +254,13 @@ class Converter:
 
 
 def convert_bundle(data_dir: Path, rebase_to: datetime | None = None,
-                   namespace: str = NAMESPACE_DEFAULT) -> tuple[list[tuple[str, dict]], Counter]:
+                   namespace: str = NAMESPACE_DEFAULT, info: dict | None = None) -> tuple[list[tuple[str, dict]], Counter]:
+    """`info`, when given, receives offset_ms: how far the timestamps were shifted (0 without a rebase)."""
     c = Converter(rebase_to, namespace)
-    return list(c.convert_bundle(data_dir)), c.skipped
+    docs = list(c.convert_bundle(data_dir))
+    if info is not None:
+        info["offset_ms"] = c.offset_ms
+    return docs, c.skipped
 
 
 def write_ndjson(docs: Iterable[tuple[str, dict]], out_dir: Path) -> dict[str, int]:
