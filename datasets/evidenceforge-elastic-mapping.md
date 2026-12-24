@@ -105,7 +105,9 @@ Findings:
 - Pipelines are standalone: only Snort uses sub-pipelines (`json`, `plaintext`).
   Loading them takes a plain PUT, so Kibana/Fleet is not needed for this. The
   index templates and mappings are still missing without the packages installed.
-- Not yet tested: nginx/Apache, UFW syslog, proxy.
+- Web, proxy and syslog are now loaded too: web is Apache (not nginx), the proxy is converted to Squid
+  native format, and syslog is converted to RFC 3339 with the UFW lines sent to `iptables`. Bash history
+  has no integration and is not loaded.
 
 ## Approach
 

@@ -241,7 +241,7 @@ def cmd_forge(args) -> int:
     if not args.packages:
         raise OlympusError("dataset forge needs --packages, the packages/ folder of an elastic/integrations checkout "
                            "(git clone --depth 1 --filter=blob:none --sparse https://github.com/elastic/integrations, "
-                           "then git sparse-checkout set packages/zeek packages/cisco_asa packages/snort)")
+                           "then git sparse-checkout set packages/zeek packages/cisco_asa packages/snort packages/windows packages/system packages/apache packages/squid packages/iptables)")
     only = set(args.only.split(",")) if args.only else None
     cfg, secrets = (resolve(args.scenario) if args.scenario else load_resolved()), load_secrets()
     vms = enabled_vms(cfg)
@@ -382,7 +382,7 @@ def build_parser() -> argparse.ArgumentParser:
     ds.add_argument("--namespace", default=defend.NAMESPACE_DEFAULT, help="defend: data stream namespace (default evidenceforge)")
     ds.add_argument("--bundle", help="forge: root of an EvidenceForge output folder (holds data/ and COLLECTION_PROFILE.json)")
     ds.add_argument("--packages", help="forge: packages/ folder of an elastic/integrations checkout")
-    ds.add_argument("--only", help="forge: comma list of sources: zeek, asa, snort (default all)")
+    ds.add_argument("--only", help="forge: comma list of sources: zeek, asa, snort, sysmon, winsec, web, proxy, syslog (default all)")
     ds.add_argument("--no-label", action="store_true", help="truth: build the answer key but do not label the log documents")
     ds.add_argument("--compare", help="defend: glob of real events.json files to diff field coverage against")
     ds.set_defaults(func=cmd_dataset)

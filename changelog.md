@@ -16,9 +16,9 @@
   `ansible_local`, so the host needs no Ansible.
 - New: PowerShell modules for the Windows victim (`windows_hardening`, `windows_audit_policy`,
   `sysmon`, `elastic_agent_enroll`, `atomic_red_team`, `caldera_agent`).
-- New: `olympus dataset forge` loads EvidenceForge Zeek, Cisco ASA and Snort data into Elasticsearch through the
-  Elastic integrations' own ingest pipelines (prototype); Sysmon and Windows Security XML are converted to winlog
-  documents first.
+- New: `olympus dataset forge` loads EvidenceForge Zeek, Cisco ASA, Snort, Sysmon, Windows Security, Apache, Squid, syslog and UFW
+  data into Elasticsearch through the Elastic integrations' own ingest pipelines (prototype); Windows XML, proxy
+  and syslog lines are first reshaped to what the Agent inputs would read.
 - New: `olympus dataset truth` links EvidenceForge's ground truth to the loaded documents: an answer-key index per
   occurrence plus `labels.evidenceforge_*` on the matching logs (prototype).
 - New: scenario framework (`scenarios/*.yml`) and headless dataset runner that exports in OTRF

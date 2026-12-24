@@ -42,6 +42,11 @@ SOURCES: dict[str, tuple[str, dict[str, list[str]]]] = {
         "mapped_src_ip": ["cisco.asa.mapped_source_ip"], "mapped_src_port": ["cisco.asa.mapped_source_port"],
         "mapped_dst_ip": ["cisco.asa.mapped_destination_ip"], "mapped_dst_port": ["cisco.asa.mapped_destination_port"]}),
     "snort_alert": ("logs-snort.log-{ns}", {"sid": ["rule.id"]}),
+    "web_access": ("logs-apache.access-{ns}", {"client_ip": ["source.ip"], "method": ["http.request.method"],
+                                               "url": ["url.original"], "path": ["url.path"]}),
+    "proxy_access": ("logs-squid.log-{ns}", {"client_ip": ["source.ip"], "method": ["http.request.method"],
+                                             "url": ["url.original"], "path": ["url.original"]}),
+    "syslog": ("logs-system.syslog-{ns}", {"app_name": ["process.name"]}),
     "windows_event_sysmon": ("logs-windows.sysmon_operational-{ns}", {
         "EventID": ["event.code"], "ProcessId": ["process.pid"], "ImageLoaded": ["dll.path"],
         "TargetFilename": ["file.path"], "DestAddress": ["destination.ip"], "DestinationIp": ["destination.ip"],
@@ -62,8 +67,8 @@ ECAR = {("FLOW", "CONNECT"): ("logs-endpoint.events.network-{ns}", None),
         ("USER_SESSION", "LOGOUT"): ("logs-endpoint.events.security-{ns}", "log_off"),
         ("FILE", "CREATE"): ("logs-endpoint.events.file-{ns}", "creation")}
 ECAR_FIELDS = {**{k: [v] for k, v in _COMMON.items()}, "pid": ["process.pid"]}
-# Families this module can see in Elasticsearch; the others (web, proxy, syslog, bash) are not loaded yet.
-LOADED_FAMILIES = {"zeek", "asa", "ids", "sysmon", "windows_security", "ecar"}
+# Families this module can see in Elasticsearch.
+LOADED_FAMILIES = {"zeek", "asa", "ids", "sysmon", "windows_security", "ecar", "web", "proxy", "syslog"}
 
 
 def index_name(namespace: str) -> str:
@@ -113,7 +118,7 @@ def _host_clause(source_host: str) -> dict:
 
 
 def build_query(fmt: str, namespace: str, source_host: str, sensor: bool, selector: dict, when: datetime,
-                tolerance: float, until: datetime | None = None) -> tuple[str, dict, bool] | str:
+                tolerance: float, until: datetime | None = None, contains: list | None = None) -> tuple[str, dict, bool] | str:
     """Return (index, query, approximate) for one requirement, or a string naming why it cannot be checked.
 
     `until` extends the window for requirements about a later instant (connection close, intervals).
@@ -170,6 +175,8 @@ def build_query(fmt: str, namespace: str, source_host: str, sensor: bool, select
         must.append(clauses[0] if len(clauses) == 1 else {"bool": {"should": clauses, "minimum_should_match": 1}})
     if not sensor:
         must.append(_host_clause(source_host))
+    for text in contains or []:  # log lines are matched on their message text
+        must.append({"match_phrase": {"message": str(text)}})
     span = timedelta(seconds=WINDOW_SECONDS + tolerance)
     must.append({"range": {"@timestamp": {"gte": (when - span).isoformat(),
                                           "lte": (max(when, until or when) + span).isoformat()}}})
@@ -240,7 +247,7 @@ def link(es, bundle: Path, namespace: str = NAMESPACE_DEFAULT, label: bool = Tru
                     later = req.get("timing") in ("transport_close", "interval")
                     until = (_shift(closed, offset) if closed else when + timedelta(hours=1)) if later else None
                     q = build_query(fmt, namespace, exp["source_host"], exp.get("role") == "sensor",
-                                    req["selector"], when, tol, until)
+                                    req["selector"], when, tol, until, req.get("contains"))
                     if isinstance(q, str):
                         unsupported.append(q)
                         entry["requirements"].append({"selector": req["selector"], "count": None, "note": q})

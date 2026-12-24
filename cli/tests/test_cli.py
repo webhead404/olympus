@@ -182,6 +182,27 @@ class ForgeTests(unittest.TestCase):
         with self.assertRaises(core.OlympusError):
             forge._wanted({"nope"})
 
+    def test_syslog_5424_becomes_rfc3339_and_ufw_is_split(self):
+        line = "<86>1 2024-05-14T13:04:57.231008Z WEB-BO-01 sshd 2356656 - - Connection from 1.2.3.4 port 1 on 5.6.7.8 port 22"
+        self.assertEqual(forge.prepare_line("system", line, 2024),
+                         "2024-05-14T13:04:57.231008Z WEB-BO-01 sshd[2356656]: Connection from 1.2.3.4 port 1 on 5.6.7.8 port 22")
+        k = "<5>1 2024-05-14T12:00:21.5Z WEB-BO-01 kernel - - - [1.0] [UFW BLOCK] IN=ens192 SRC=1.1.1.1"
+        self.assertEqual(forge.prepare_line("iptables", k, 2024), "2024-05-14T12:00:21.5Z WEB-BO-01 kernel: [1.0] [UFW BLOCK] IN=ens192 SRC=1.1.1.1")
+        self.assertTrue(forge._LINE_FILTERS[("iptables", "log")](k))
+        self.assertFalse(forge._LINE_FILTERS[("system", "syslog")](k))
+        self.assertEqual({p for _, p, _ in forge._wanted({"syslog"})}, {"system", "iptables"})
+        self.assertEqual([d for _, p, d in forge._wanted({"winsec"})], ["security"])  # not the syslog stream
+
+    def test_proxy_line_becomes_squid_native(self):
+        tunnel = ('10.44.10.22 - - [14/May/2024:12:03:21 +0000] "CONNECT media.akamai.net:443 HTTP/1.1" 200 - "-" "-" '
+                  '"cs_bytes=293 wire_sc_bytes=247 proxy_action=tunnel tunnel_sc_bytes=16444 tunnel_duration_ms=3611"')
+        self.assertEqual(forge.prepare_line("squid", tunnel, 2024),
+                         "1715688201.000 3611 10.44.10.22 TCP_TUNNEL/200 16444 CONNECT media.akamai.net:443 - HIER_DIRECT/- -")
+        deny = ('10.44.20.10 - NORTH\\bob [14/May/2024:13:29:36 +0000] "GET http://x.example/a HTTP/1.1" 403 575 "-" "-" '
+                '"cs_bytes=2485 wire_sc_bytes=727 proxy_action=deny"')
+        self.assertEqual(forge.prepare_line("squid", deny, 2024),
+                         "1715693376.000 0 10.44.20.10 TCP_DENIED/403 727 GET http://x.example/a NORTH\\bob HIER_NONE/- -")
+
     def make_bundle(self, root: Path):
         (root / "data" / "zeek-1").mkdir(parents=True)
         (root / "data" / "fw").mkdir()
@@ -369,7 +390,17 @@ class TruthTests(unittest.TestCase):
 
     def test_unknown_selector_and_format_are_reported(self):
         self.assertIsInstance(self.q("zeek_conn", {"nope": 1}, sensor=True), str)
-        self.assertIsInstance(self.q("syslog", {"app_name": "sshd"}), str)
+        self.assertIsInstance(self.q("bash_history", {"user": "nina"}), str)
+
+    def test_syslog_contains_and_web_selectors(self):
+        _, q, _ = truth.build_query("syslog", "ns", "web-bo-01", False, {"app_name": "sshd"}, self.WHEN, 0,
+                                    contains=["Connection from 1.2.3.4 port 5"])
+        self.assertIn({"process.name": "sshd"}, self.terms(q))
+        self.assertIn({"match_phrase": {"message": "Connection from 1.2.3.4 port 5"}}, q["bool"]["filter"])
+        idx, w, _ = self.q("web_access", {"client_ip": "1.1.1.1", "method": "GET", "url|path": "/a"}, "web-bo-01")
+        self.assertEqual(idx, "logs-apache.access-ns")
+        self.assertIn({"url.path": "/a"}, self.terms(w))
+        self.assertIn({"url.original": "/a"}, self.terms(w))
 
     def test_later_instants_widen_the_window(self):
         _, narrow, _ = self.q("zeek_conn", {"uid": "C"}, sensor=True)

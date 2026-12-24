@@ -5,9 +5,10 @@ text). Each record goes into a document the way a log input shapes it (`message`
 integration's ingest pipeline, taken from the elastic/integrations package, turns it into ECS. Nothing is
 mapped by hand here, so the output tracks whatever the integration does.
 
-Covered: Zeek (conn, dns, http, ssl, x509, files, pe, ocsp, dhcp), Cisco ASA, Snort, Sysmon and Windows
-Security. The Windows XML is turned into the `winlog` documents the Agent's Windows event log input
-emits before the pipeline sees it. Not covered yet: web/proxy access logs, syslog/UFW, bash history.
+Covered: Zeek (conn, dns, http, ssl, x509, files, pe, ocsp, dhcp), Cisco ASA, Snort, Sysmon, Windows
+Security, Apache-style web access logs, the forward proxy (as Squid native format), Linux syslog and UFW
+firewall lines. The Windows XML is turned into the `winlog` documents the Agent's Windows event log input
+emits before the pipeline sees it. Not covered: bash history, which has no Elastic integration.
 See datasets/evidenceforge-elastic-mapping.md.
 
 The pipelines come from a checkout of elastic/integrations (Elastic License 2.0), which is read at load
@@ -35,11 +36,21 @@ SOURCES: list[tuple[str, str, str]] = [
     ("*/cisco_asa.log", "cisco_asa", "log"), ("*/snort_alert.log", "snort", "log"),
     ("*/windows_event_sysmon.xml", "windows", "sysmon_operational"),
     ("*/windows_event_security.xml", "system", "security"),
+    ("*/web_access.log", "apache", "access"),
+    ("*/proxy_access.log", "squid", "log"),
+    ("*/syslog.log", "system", "syslog"),   # everything except the UFW kernel lines
+    ("*/syslog.log", "iptables", "log"),    # the UFW kernel lines, as /var/log/ufw.log would hold them
 ]
+_UFW = "[UFW "
+# One EvidenceForge file feeding two integrations: which lines each one gets.
+_LINE_FILTERS = {("system", "syslog"): lambda l: _UFW not in l, ("iptables", "log"): lambda l: _UFW in l}
 # Sources that arrive as Windows event XML and are converted to winlog documents.
 XML_SOURCES = {("windows", "sysmon_operational"), ("system", "security")}
 # Short names accepted by --only.
-GROUPS = {"zeek": {"zeek"}, "asa": {"cisco_asa"}, "snort": {"snort"}, "sysmon": {"windows"}, "winsec": {"system"}}
+# --only names -> data stream prefixes ("package.dataset")
+GROUPS = {"zeek": ("zeek.",), "asa": ("cisco_asa.",), "snort": ("snort.",), "sysmon": ("windows.sysmon",),
+          "winsec": ("system.security",), "web": ("apache.",), "proxy": ("squid.",),
+          "syslog": ("system.syslog", "iptables.")}
 
 _TEMPLATE = re.compile(r'\{\{\s*IngestPipeline\s+"([^"]+)"\s*\}\}')
 _ASA_TIME = re.compile(r"^(<\d+>)?([A-Z][a-z]{2} +\d{1,2}) (\d\d:\d\d:\d\d)")
@@ -47,20 +58,17 @@ _SNORT_TIME = re.compile(r"^(\d\d/\d\d)-(\d\d:\d\d:\d\d)")
 
 # Moves the parsed timestamps by a fixed offset so a bundle can start "now".
 _SHIFT = """
-long o = params.offset_ms;
-if (ctx['@timestamp'] instanceof String) {
-  ctx['@timestamp'] = ZonedDateTime.parse(ctx['@timestamp']).toInstant().plusMillis(o).toString();
+def shift(def v, long o) {
+  if (v instanceof Date) { return new Date(v.getTime() + o); }
+  if (v instanceof String) { return ZonedDateTime.parse(v).toInstant().plusMillis(o).toString(); }
+  return v;
 }
+long o = params.offset_ms;
+if (ctx['@timestamp'] != null) { ctx['@timestamp'] = shift(ctx['@timestamp'], o); }
 if (ctx.event != null) {
-  if (ctx.event.created instanceof String) {
-    ctx.event.created = ZonedDateTime.parse(ctx.event.created).toInstant().plusMillis(o).toString();
-  }
-  if (ctx.event.start instanceof String) {
-    ctx.event.start = ZonedDateTime.parse(ctx.event.start).toInstant().plusMillis(o).toString();
-  }
-  if (ctx.event.end instanceof String) {
-    ctx.event.end = ZonedDateTime.parse(ctx.event.end).toInstant().plusMillis(o).toString();
-  }
+  if (ctx.event.created != null) { ctx.event.created = shift(ctx.event.created, o); }
+  if (ctx.event.start != null) { ctx.event.start = shift(ctx.event.start, o); }
+  if (ctx.event.end != null) { ctx.event.end = shift(ctx.event.end, o); }
 }
 """
 
@@ -71,8 +79,8 @@ def _wanted(only: set[str] | None) -> list[tuple[str, str, str]]:
     unknown = only - set(GROUPS)
     if unknown:
         raise OlympusError(f"unknown source(s) {sorted(unknown)}; choose from {sorted(GROUPS)}")
-    pkgs = set().union(*(GROUPS[g] for g in only))
-    return [s for s in SOURCES if s[1] in pkgs]
+    prefixes = tuple(p for g in only for p in GROUPS[g])
+    return [s for s in SOURCES if f"{s[1]}.{s[2]}".startswith(prefixes)]
 
 
 def collection_start(bundle: Path) -> datetime:
@@ -85,8 +93,45 @@ def collection_start(bundle: Path) -> datetime:
         raise OlympusError(f"cannot read the collection window from {prof}: {e}") from e
 
 
+_RFC5424 = re.compile(r"^<\d+>1 (\S+) (\S+) (\S+) (\S+) \S+ (?:-|\[.*?\]) ?(.*)$")
+_COMBINED = re.compile(r'^(\S+) \S+ (\S+) \[([^\]]+)\] "(\S+) (\S+) [^"]*" (\d+) (\S+) "[^"]*" "[^"]*" "([^"]*)"')
+_SQUID_CODES = {"tunnel": "TCP_TUNNEL", "tunnel-setup": "TCP_TUNNEL", "deny": "TCP_DENIED", "auth-required": "TCP_DENIED"}
+
+
+def _syslog_line(line: str) -> str:
+    """RFC 5424 as the syslog wire carries it -> the RFC 3339 line rsyslog writes to /var/log/syslog."""
+    m = _RFC5424.match(line)
+    if not m:
+        return line
+    ts, host, app, procid, msg = m.groups()
+    return f"{ts} {host} {app}{'' if procid == '-' else f'[{procid}]'}: {msg}"
+
+
+def _squid_line(line: str) -> str:
+    """EvidenceForge's combined-style proxy line -> Squid's native access.log format.
+
+    Squid's native format has no user agent, referer or request size, so those extras are not carried over.
+    The client port and the peer address are not in the source line and are left unset ("-").
+    """
+    m = _COMBINED.match(line)
+    if not m:
+        return line
+    client, user, when, method, url, status, size, extras = m.groups()
+    kv = dict(p.split("=", 1) for p in extras.split() if "=" in p)
+    epoch = datetime.strptime(when, "%d/%b/%Y:%H:%M:%S %z").timestamp()
+    code = _SQUID_CODES.get(kv.get("proxy_action", ""), "TCP_MISS")
+    nbytes = kv.get("tunnel_sc_bytes") or kv.get("wire_sc_bytes") or (size if size != "-" else "0")
+    elapsed = kv.get("tunnel_duration_ms", "0")
+    peer = "HIER_NONE" if code == "TCP_DENIED" else "HIER_DIRECT"
+    return f"{epoch:.3f} {elapsed} {client} {code}/{status} {nbytes} {method} {url} {user} {peer}/- -"
+
+
 def prepare_line(pkg: str, line: str, year: int) -> str:
     """Make one raw line what the Agent input would have read."""
+    if pkg in ("system", "iptables"):
+        return _syslog_line(line)
+    if pkg == "squid":
+        return _squid_line(line)
     if pkg == "zeek":
         rec = json.loads(line)
         # Zeek leaves an unset field out; EvidenceForge writes "" and the pipeline's numeric converts reject it.
@@ -195,6 +240,9 @@ def records(bundle: Path, only: set[str] | None = None, limit: int | None = None
                 lines = xml_events(f)
             else:
                 lines = _text_lines(f)
+                keep = _LINE_FILTERS.get((pkg, ds))
+                if keep:
+                    lines = (l for l in lines if keep(l))
             for line in lines:
                 yield pkg, ds, f.parent.name, rel, line
                 n += 1

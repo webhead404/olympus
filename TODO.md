@@ -12,8 +12,7 @@ Olympus-side adapters. Fork vs. dependency is undecided.
 
 - [x] **Ground-truth link** (`olympus dataset truth`): answer-key index and
       labels for Zeek, ASA, Snort, Sysmon, Windows Security and the Defend
-      mirror. Remaining: label the web, proxy and syslog sources once they are
-      loaded; carry module, file and session ids through the Defend mirror so
+      mirror. Remaining: carry module, file and session ids through the Defend mirror so
       the 25 `found_approx` expectations become exact; fix the 11 `missing`
       (Linux eCAR flows, `System` process flows); make `labels.*` searchable on
       Defend documents; use `ground_truth_events` to score detection rules
@@ -22,8 +21,8 @@ Olympus-side adapters. Fork vs. dependency is undecided.
       storylines driven by Atomic Red Team / Caldera. Largest item. First read
       EvidenceForge's scenario reference.
 - [ ] **Other log sources into Elasticsearch.** eCAR (Defend) and, through
-      `olympus dataset forge`, Zeek, ASA, Snort, Sysmon and Windows Security are
-      loaded. Web access, syslog/UFW, proxy and bash history are not. Plan: use Elastic's own integration pipelines. Source-by-source
+      `olympus dataset forge`, Zeek, ASA, Snort, Sysmon, Windows Security, Apache,
+      Squid, syslog and UFW are loaded. Bash history is not (no integration). Plan: use Elastic's own integration pipelines. Source-by-source
       mapping and approach: `datasets/evidenceforge-elastic-mapping.md`.
 - [ ] **Scenario authoring and packs.**
 - [ ] **Fork or dependency decision** for EvidenceForge (it has no plugin

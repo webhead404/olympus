@@ -57,7 +57,7 @@ data streams (it refuses the `default` namespace). The mirrored documents also c
 ## EvidenceForge sources through Elastic integrations (prototype)
 
 `olympus dataset forge` loads the non-EDR EvidenceForge sources (Zeek, Cisco ASA, Snort, Sysmon, Windows
-Security) into the lab's
+Security, Apache web access, the Squid proxy, Linux syslog and UFW) into the lab's
 Elasticsearch through the real ingest pipelines of the matching Elastic integrations, so the documents
 carry the same ECS fields an Elastic Agent would produce. Nothing is mapped by hand. See
 [evidenceforge-elastic-mapping.md](evidenceforge-elastic-mapping.md) for the source-by-source analysis.
@@ -67,7 +67,8 @@ this repository) and need PyYAML (`pip install pyyaml`):
 
 ```powershell
 git clone --depth 1 --filter=blob:none --sparse https://github.com/elastic/integrations ../integrations
-git -C ../integrations sparse-checkout set packages/zeek packages/cisco_asa packages/snort packages/windows packages/system
+git -C ../integrations sparse-checkout set packages/zeek packages/cisco_asa packages/snort packages/windows packages/system \
+  packages/apache packages/squid packages/iptables
 ```
 
 ```powershell
@@ -80,7 +81,7 @@ git -C ../integrations sparse-checkout set packages/zeek packages/cisco_asa pack
 ./olympus dataset forge --purge --bundle <evidenceforge output> --packages ../integrations/packages
 ```
 
-`--only zeek,asa,snort,sysmon,winsec` limits the sources; `--namespace` (default `evidenceforge`) names the data
+`--only zeek,asa,snort,sysmon,winsec,web,proxy,syslog` limits the sources; `--namespace` (default `evidenceforge`) names the data
 streams, `logs-<package>.<dataset>-<namespace>`. Loading into `default` is refused.
 
 What the adapter does: wraps each raw line the way an Agent log input would (`message`, `data_stream.*`,
@@ -95,8 +96,21 @@ the Agent's Windows event log input emits (channel, provider, record id, `event_
 rest. `--rebase-now` shifts the XML's timestamps (`SystemTime`, `UtcTime`, `CreationUtcTime`) before
 conversion so `event.original`, `@timestamp` and the event data stay consistent.
 
-Tested against the branch-office bundle: all 27,965 records (Zeek 9,431, ASA 6,767, Snort 56, Sysmon
-4,525, Security 7,188) loaded with no pipeline errors. The 588 process creations match one-to-one across
+Three sources needed a reshaping first, each to what the real service writes:
+
+- **Web access** is Apache's combined format (`-` for a zero-byte body, which nginx never writes), so it goes
+  to the `apache` integration unchanged.
+- **Proxy** lines are combined-style with EvidenceForge's own `key=value` extras, so they are converted to
+  Squid's native `access.log` format for the `squid` integration. That format has no user agent, referer or
+  request size, so those extras are dropped; the client port and peer address are not in the source and are
+  left unset.
+- **Syslog** is RFC 5424, as it goes over the wire; Elastic Agent reads the files rsyslog writes, so the lines
+  become RFC 3339 (`<time> <host> <app>[<pid>]: <message>`). The UFW kernel lines go to the `iptables`
+  integration (as `/var/log/ufw.log` would hold them) and the rest to `system.syslog`. UFW's `BLOCK` action is
+  not mapped to an ECS field by that pipeline.
+
+Tested against the branch-office bundle: all 31,000 records (Zeek 9,431, ASA 6,767, Snort 56, Sysmon
+4,525, Security 7,188, Apache 545, Squid 1,230, syslog 467, UFW 832) loaded with no pipeline errors. The 588 process creations match one-to-one across
 Sysmon, Security 4688 and the Defend mirror by host, pid and executable, and the attacker IP shows up in
 ASA, Zeek, Snort and the Defend mirror alike.
 Limits: no index templates or mappings from the packages (the built-in `logs-*-*` template and ECS dynamic
@@ -135,11 +149,11 @@ Statuses per expectation: `found`, `found_approx` (an identifier the mirror does
 or session id, was dropped, so only host, pid and time matched; not labeled), `partial` (some requirements of
 the expectation found, e.g. connection built but no teardown), `missing` (the source is loaded but the record
 is not there), `absent_ok` (EvidenceForge expected the source not to see it, and it did not), `unexpected`,
-`not_loaded` (web, proxy and syslog are not loaded yet, nor are Linux endpoints in the Defend mirror) and
-`not_checked`.
+`not_loaded` (the host has no data in that stream: Linux endpoints in the Defend mirror) and `not_checked`.
 
-Branch-office bundle: all 182 occurrences link. Every expectation for Zeek, ASA, Snort, Sysmon and Windows
-Security is found (the 109 ASA ones only once either orientation of the connection is accepted), and all 53
+Branch-office bundle: all 182 occurrences link. Every expectation for Zeek, ASA, Snort, Sysmon, Windows
+Security, Apache, Squid and syslog is found (the 109 ASA ones only once either orientation of the connection
+is accepted), and all 53
 "should be absent" expectations are absent. The 11 `missing` ones are real mirror gaps the check exposed:
 eCAR flows of Linux hosts and flows of the `System` process, which the Windows-only mirror skips.
 
