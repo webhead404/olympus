@@ -105,12 +105,15 @@ Findings:
 - Pipelines are standalone: only Snort uses sub-pipelines (`json`, `plaintext`).
   Loading them takes a plain PUT, so Kibana/Fleet is not needed for this. The
   index templates and mappings are still missing without the packages installed.
-- Not yet tested: Sysmon and Windows Security (need the XML conversion first),
-  nginx/Apache, UFW syslog, proxy.
+- Not yet tested: nginx/Apache, UFW syslog, proxy.
 
 ## Approach
 
-Implemented for Zeek, ASA and Snort as `olympus dataset forge` (see datasets/README.md).
+Implemented for Zeek, ASA, Snort, Sysmon and Windows Security as `olympus dataset forge` (see
+datasets/README.md). Sysmon and Security went through every event ID EvidenceForge emits (9 Sysmon, 15
+Security) with no pipeline errors and rich ECS output (`event.action`, categories, `process.*`, `user.*`,
+hashes, `dns.*`). Process identity across sources: Sysmon `process.entity_id` is the ProcessGuid and the
+Defend mirror's is a hash, so they differ, but host + pid + executable matches for all 588 process creations.
 The rest of the plan below still applies to the other sources.
 
 1. Add an Elastic target next to EF's `default` / `sof-elk` / `splunk` ones as

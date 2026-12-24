@@ -56,7 +56,8 @@ data streams (it refuses the `default` namespace). The mirrored documents also c
 
 ## EvidenceForge sources through Elastic integrations (prototype)
 
-`olympus dataset forge` loads the non-EDR EvidenceForge sources (Zeek, Cisco ASA, Snort) into the lab's
+`olympus dataset forge` loads the non-EDR EvidenceForge sources (Zeek, Cisco ASA, Snort, Sysmon, Windows
+Security) into the lab's
 Elasticsearch through the real ingest pipelines of the matching Elastic integrations, so the documents
 carry the same ECS fields an Elastic Agent would produce. Nothing is mapped by hand. See
 [evidenceforge-elastic-mapping.md](evidenceforge-elastic-mapping.md) for the source-by-source analysis.
@@ -66,7 +67,7 @@ this repository) and need PyYAML (`pip install pyyaml`):
 
 ```powershell
 git clone --depth 1 --filter=blob:none --sparse https://github.com/elastic/integrations ../integrations
-git -C ../integrations sparse-checkout set packages/zeek packages/cisco_asa packages/snort
+git -C ../integrations sparse-checkout set packages/zeek packages/cisco_asa packages/snort packages/windows packages/system
 ```
 
 ```powershell
@@ -79,7 +80,7 @@ git -C ../integrations sparse-checkout set packages/zeek packages/cisco_asa pack
 ./olympus dataset forge --purge --bundle <evidenceforge output> --packages ../integrations/packages
 ```
 
-`--only zeek,asa,snort` limits the sources; `--namespace` (default `evidenceforge`) names the data
+`--only zeek,asa,snort,sysmon,winsec` limits the sources; `--namespace` (default `evidenceforge`) names the data
 streams, `logs-<package>.<dataset>-<namespace>`. Loading into `default` is refused.
 
 What the adapter does: wraps each raw line the way an Agent log input would (`message`, `data_stream.*`,
@@ -88,9 +89,17 @@ empty strings EvidenceForge writes where Zeek omits a field, and runs the integr
 small wrapper that shifts timestamps for `--rebase-now`. It reads the bundle's `COLLECTION_PROFILE.json`
 for the start time.
 
-Tested against the branch-office bundle: all 16,252 records (Zeek 9,431, ASA 6,767, Snort 56) loaded with no pipeline errors, and the attacker IP
-in the bundle shows up in ASA, Zeek, Snort and the Defend mirror alike.
+The Windows files are EvidenceForge's raw event XML, so each event is converted to the `winlog` document
+the Agent's Windows event log input emits (channel, provider, record id, `event_data`, audit keywords,
+`event.original` as the XML) and the `windows` `sysmon_operational` and `system` `security` pipelines do the
+rest. `--rebase-now` shifts the XML's timestamps (`SystemTime`, `UtcTime`, `CreationUtcTime`) before
+conversion so `event.original`, `@timestamp` and the event data stay consistent.
+
+Tested against the branch-office bundle: all 27,965 records (Zeek 9,431, ASA 6,767, Snort 56, Sysmon
+4,525, Security 7,188) loaded with no pipeline errors. The 588 process creations match one-to-one across
+Sysmon, Security 4688 and the Defend mirror by host, pid and executable, and the attacker IP shows up in
+ASA, Zeek, Snort and the Defend mirror alike.
 Limits: no index templates or mappings from the packages (the built-in `logs-*-*` template and ECS dynamic
-mappings apply), no Sysmon / Windows Security / web / proxy / syslog yet, and Defend and forge use their
+mappings apply), no web / proxy / syslog yet, and Defend and forge use their
 own rebase anchors (first eCAR event vs collection window start), so a load of each can differ by a few
 seconds. Load both in the same session to keep them aligned.

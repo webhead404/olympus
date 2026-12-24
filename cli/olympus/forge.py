@@ -5,9 +5,10 @@ text). Each record goes into a document the way a log input shapes it (`message`
 integration's ingest pipeline, taken from the elastic/integrations package, turns it into ECS. Nothing is
 mapped by hand here, so the output tracks whatever the integration does.
 
-Covered: Zeek (conn, dns, http, ssl, x509, files, pe, ocsp, dhcp), Cisco ASA, Snort.
-Not covered yet: Sysmon and Windows Security (XML needs converting to winlog documents), web/proxy
-access logs, syslog/UFW, bash history. See datasets/evidenceforge-elastic-mapping.md.
+Covered: Zeek (conn, dns, http, ssl, x509, files, pe, ocsp, dhcp), Cisco ASA, Snort, Sysmon and Windows
+Security. The Windows XML is turned into the `winlog` documents the Agent's Windows event log input
+emits before the pipeline sees it. Not covered yet: web/proxy access logs, syslog/UFW, bash history.
+See datasets/evidenceforge-elastic-mapping.md.
 
 The pipelines come from a checkout of elastic/integrations (Elastic License 2.0), which is read at load
 time and not copied into this repository.
@@ -16,8 +17,9 @@ from __future__ import annotations
 
 import json
 import re
+import xml.etree.ElementTree as ET
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .core import OlympusError
@@ -31,9 +33,13 @@ SOURCES: list[tuple[str, str, str]] = [
     ("*/ssl.json", "zeek", "ssl"), ("*/x509.json", "zeek", "x509"), ("*/files.json", "zeek", "files"),
     ("*/pe.json", "zeek", "pe"), ("*/ocsp.json", "zeek", "ocsp"), ("*/dhcp.json", "zeek", "dhcp"),
     ("*/cisco_asa.log", "cisco_asa", "log"), ("*/snort_alert.log", "snort", "log"),
+    ("*/windows_event_sysmon.xml", "windows", "sysmon_operational"),
+    ("*/windows_event_security.xml", "system", "security"),
 ]
+# Sources that arrive as Windows event XML and are converted to winlog documents.
+XML_SOURCES = {("windows", "sysmon_operational"), ("system", "security")}
 # Short names accepted by --only.
-GROUPS = {"zeek": {"zeek"}, "asa": {"cisco_asa"}, "snort": {"snort"}}
+GROUPS = {"zeek": {"zeek"}, "asa": {"cisco_asa"}, "snort": {"snort"}, "sysmon": {"windows"}, "winsec": {"system"}}
 
 _TEMPLATE = re.compile(r'\{\{\s*IngestPipeline\s+"([^"]+)"\s*\}\}')
 _ASA_TIME = re.compile(r"^(<\d+>)?([A-Z][a-z]{2} +\d{1,2}) (\d\d:\d\d:\d\d)")
@@ -46,6 +52,9 @@ if (ctx['@timestamp'] instanceof String) {
   ctx['@timestamp'] = ZonedDateTime.parse(ctx['@timestamp']).toInstant().plusMillis(o).toString();
 }
 if (ctx.event != null) {
+  if (ctx.event.created instanceof String) {
+    ctx.event.created = ZonedDateTime.parse(ctx.event.created).toInstant().plusMillis(o).toString();
+  }
   if (ctx.event.start instanceof String) {
     ctx.event.start = ZonedDateTime.parse(ctx.event.start).toInstant().plusMillis(o).toString();
   }
@@ -89,6 +98,90 @@ def prepare_line(pkg: str, line: str, year: int) -> str:
     return line
 
 
+# ---- Windows event XML -> the winlog document the Agent's Windows event log input emits ----------------
+
+_W = "{http://schemas.microsoft.com/win/2004/08/events/event}"
+ET.register_namespace("", _W[1:-1])
+_LEVELS = {0: "information", 1: "critical", 2: "error", 3: "warning", 4: "information", 5: "verbose"}
+_EVENT_TIMES = ("UtcTime", "CreationUtcTime")
+
+
+def _shift_stamp(text: str, offset_ms: int, fmt: str) -> str:
+    """Shift a timestamp string; the fraction may have 3 digits (Sysmon UtcTime) or 7 (Windows ticks)."""
+    head, dot, frac = text.rstrip("Z").partition(".")
+    dt = datetime.strptime(head, fmt).replace(microsecond=int(frac[:6].ljust(6, "0")) if frac else 0)
+    dt += timedelta(milliseconds=offset_ms)
+    out = dt.strftime(fmt)
+    if frac:
+        micro = f"{dt.microsecond:06d}"
+        out += "." + (micro + frac[6:] if len(frac) > 6 else micro[:len(frac)])
+    return out + ("Z" if text.endswith("Z") else "")
+
+
+def xml_events(path: Path):
+    """Yield each <Event> of an EvidenceForge Windows file as a compact XML string."""
+    for ev in ET.parse(path).getroot():
+        for el in ev.iter():
+            if el.text and not el.text.strip():
+                el.text = None
+            if el.tail and not el.tail.strip():
+                el.tail = None
+        yield ET.tostring(ev, encoding="unicode")
+
+
+def winlog_document(xml: str, offset_ms: int = 0) -> dict:
+    """Build the document an Agent winlog input would hand to the pipeline."""
+    ev = ET.fromstring(xml)
+    sysel = ev.find(_W + "System")
+    tc = sysel.find(_W + "TimeCreated")
+    if offset_ms:  # shift before serializing, so event.original, the timestamps and UtcTime stay consistent
+        tc.set("SystemTime", _shift_stamp(tc.get("SystemTime"), offset_ms, "%Y-%m-%dT%H:%M:%S"))
+        for d in ev.iter(_W + "Data"):
+            if d.get("Name") in _EVENT_TIMES and d.text:
+                d.text = _shift_stamp(d.text, offset_ms, "%Y-%m-%d %H:%M:%S")
+        xml = ET.tostring(ev, encoding="unicode")
+    prov = sysel.find(_W + "Provider")
+    code = sysel.find(_W + "EventID").text
+    level = _LEVELS.get(int(sysel.find(_W + "Level").text), "information")
+    keywords = int(sysel.find(_W + "Keywords").text, 16)
+    sysnode = sysel.find(_W + "Security")
+    execution = sysel.find(_W + "Execution")
+    stamp = tc.get("SystemTime")
+    iso = stamp[:23].rstrip(".") + "Z"  # millisecond precision, as the Agent reports it
+    winlog: dict = {
+        "channel": sysel.find(_W + "Channel").text,
+        "computer_name": sysel.find(_W + "Computer").text,
+        "event_id": code,
+        "provider_name": prov.get("Name"),
+        "provider_guid": prov.get("Guid"),
+        "record_id": int(sysel.find(_W + "EventRecordID").text),
+        "opcode": "Info" if sysel.find(_W + "Opcode").text == "0" else sysel.find(_W + "Opcode").text,
+        "version": int(sysel.find(_W + "Version").text),
+        "level": level,
+        "time_created": iso,
+        "process": {"pid": int(execution.get("ProcessID")), "thread": {"id": int(execution.get("ThreadID"))}},
+        "event_data": {d.get("Name"): (d.text or "") for d in ev.iter(_W + "Data") if d.get("Name")},
+    }
+    event: dict = {"kind": "event", "code": code, "provider": prov.get("Name"), "original": xml}
+    if sysnode is not None and sysnode.get("UserID"):
+        winlog["user"] = {"identifier": sysnode.get("UserID")}
+    if keywords & 0x20000000000000:
+        winlog["keywords"] = ["Audit Success"]
+        winlog["outcome"] = event["outcome"] = "success"
+    elif keywords & 0x10000000000000:
+        winlog["keywords"] = ["Audit Failure"]
+        winlog["outcome"] = event["outcome"] = "failure"
+    return {"@timestamp": iso, "event": event, "log": {"level": level}, "winlog": winlog,
+            "host": {"name": winlog["computer_name"]}}
+
+
+def _text_lines(path: Path):
+    with path.open(encoding="utf-8") as fh:
+        for line in fh:
+            if line.strip():
+                yield line.rstrip("\n")
+
+
 def records(bundle: Path, only: set[str] | None = None, limit: int | None = None):
     """Yield (package, dataset, sensor, relative path, raw line) for each wanted source file."""
     data = bundle / "data"
@@ -97,13 +190,16 @@ def records(bundle: Path, only: set[str] | None = None, limit: int | None = None
     for pattern, pkg, ds in _wanted(only):
         for f in sorted(data.glob(pattern)):
             n = 0
-            with f.open(encoding="utf-8") as fh:
-                for line in fh:
-                    if line.strip():
-                        yield pkg, ds, f.parent.name, f.relative_to(bundle).as_posix(), line.rstrip("\n")
-                        n += 1
-                        if limit and n >= limit:
-                            break
+            rel = f.relative_to(bundle).as_posix()
+            if (pkg, ds) in XML_SOURCES:
+                lines = xml_events(f)
+            else:
+                lines = _text_lines(f)
+            for line in lines:
+                yield pkg, ds, f.parent.name, rel, line
+                n += 1
+                if limit and n >= limit:
+                    break
 
 
 def pipeline_id(pkg: str, ds: str, version: str, name: str = "default") -> str:
@@ -130,15 +226,19 @@ def install_pipelines(es, packages: Path, wanted: list[tuple[str, str, str]], of
             version = re.search(r'^version:\s*"?([\w.\-]+)"?', (pkg_dir / "manifest.yml").read_text(encoding="utf-8"), re.M).group(1)
         except (OSError, AttributeError) as e:
             raise OlympusError(f"{pkg_dir} is not an elastic/integrations package (point --packages at its packages/ folder)") from e
-        files = sorted((pkg_dir / "data_stream" / ds / "elasticsearch" / "ingest_pipeline").glob("*.yml"))
+        pdir = pkg_dir / "data_stream" / ds / "elasticsearch" / "ingest_pipeline"
+        files = sorted(pdir.glob("*.yml")) + sorted(pdir.glob("*.yml.link"))
         if not files:
             raise OlympusError(f"no ingest pipelines for {pkg}.{ds} under {pkg_dir}")
         for f in files:
-            text = _TEMPLATE.sub(lambda m: pipeline_id(pkg, ds, version, m.group(1)), f.read_text(encoding="utf-8"))
-            es.call("PUT", f"/_ingest/pipeline/{pipeline_id(pkg, ds, version, f.stem)}", _load_yaml(text))
+            src, name = f, f.name.removesuffix(".link").removesuffix(".yml")
+            if f.suffix == ".link":  # "<relative path> <checksum>", the file lives in the package's _dev/shared
+                src = (f.parent / f.read_text(encoding="utf-8").split()[0]).resolve()
+            text = _TEMPLATE.sub(lambda m: pipeline_id(pkg, ds, version, m.group(1)), src.read_text(encoding="utf-8"))
+            es.call("PUT", f"/_ingest/pipeline/{pipeline_id(pkg, ds, version, name)}", _load_yaml(text))
         wrapper = f"olympus-{SOURCE_LABEL}-{pkg}.{ds}"
         procs: list[dict] = [{"pipeline": {"name": pipeline_id(pkg, ds, version)}}]
-        if offset_ms:
+        if offset_ms and (pkg, ds) not in XML_SOURCES:  # XML sources are shifted before conversion
             procs.append({"script": {"lang": "painless", "source": _SHIFT, "params": {"offset_ms": offset_ms}}})
         es.call("PUT", f"/_ingest/pipeline/{wrapper}",
                 {"description": "Olympus: integration pipeline for EvidenceForge data", "processors": procs})
@@ -146,8 +246,15 @@ def install_pipelines(es, packages: Path, wanted: list[tuple[str, str, str]], of
     return ids
 
 
-def document(pkg: str, ds: str, sensor: str, path: str, line: str, year: int, namespace: str, start: datetime) -> dict:
+def document(pkg: str, ds: str, sensor: str, path: str, line: str, year: int, namespace: str, start: datetime,
+             offset_ms: int = 0) -> dict:
     """The document an Agent log input would hand to the pipeline."""
+    if (pkg, ds) in XML_SOURCES:
+        doc = winlog_document(line, offset_ms)
+        doc.update({"tags": ["preserve_original_event"], "data_stream": {"type": "logs", "dataset": f"{pkg}.{ds}", "namespace": namespace},
+                    "labels": {"olympus_source": SOURCE_LABEL}})
+        doc["event"]["dataset"] = f"{pkg}.{ds}"
+        return doc
     doc = {
         "@timestamp": start.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         "message": prepare_line(pkg, line, year),
@@ -214,7 +321,7 @@ def ingest(es, packages: Path, bundle: Path, namespace: str = NAMESPACE_DEFAULT,
     for pkg, ds, sensor, path, line in records(bundle, only):
         index = f"logs-{pkg}.{ds}-{namespace}"
         buf.append(json.dumps({"create": {"_index": index, "pipeline": ids[(pkg, ds)]}}))
-        buf.append(json.dumps(document(pkg, ds, sensor, path, line, start.year, namespace, start), separators=(",", ":")))
+        buf.append(json.dumps(document(pkg, ds, sensor, path, line, start.year, namespace, start, offset), separators=(",", ":")))
         pending[index] += 1
         if len(buf) >= chunk * 2:
             flush()

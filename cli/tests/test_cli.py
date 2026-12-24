@@ -237,6 +237,75 @@ class ForgeTests(unittest.TestCase):
             self.assertEqual(wrapper[0]["pipeline"]["name"], "logs-snort.log-1.2.3")
             self.assertEqual(wrapper[1]["script"]["params"]["offset_ms"], 1000)
 
+    SYSMON = ("<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System>"
+              "<Provider Name='Microsoft-Windows-Sysmon' Guid='{5770385f-c22a-43e0-bf4c-06f5698ffbd9}'/>"
+              "<EventID>22</EventID><Version>5</Version><Level>4</Level><Task>22</Task><Opcode>0</Opcode>"
+              "<Keywords>0x8000000000000000</Keywords><TimeCreated SystemTime='2024-05-14T12:00:18.5713325Z'/>"
+              "<EventRecordID>66</EventRecordID><Correlation/><Execution ProcessID='2384' ThreadID='2248'/>"
+              "<Channel>Microsoft-Windows-Sysmon/Operational</Channel><Computer>WS-1.lab.local</Computer>"
+              "<Security UserID='S-1-5-18'/></System><EventData><Data Name='UtcTime'>2024-05-14 12:00:18.569</Data>"
+              "<Data Name='QueryName'>example.com</Data></EventData></Event>")
+
+    def test_shift_stamp_keeps_precision(self):
+        self.assertEqual(forge._shift_stamp("2024-05-14T12:00:18.5713325Z", 1500, "%Y-%m-%dT%H:%M:%S"),
+                         "2024-05-14T12:00:20.0713325Z")
+        self.assertEqual(forge._shift_stamp("2024-05-14 12:00:18.569", -700, "%Y-%m-%d %H:%M:%S"),
+                         "2024-05-14 12:00:17.869")
+
+    def test_winlog_document_matches_agent_shape(self):
+        d = forge.winlog_document(self.SYSMON)
+        w = d["winlog"]
+        self.assertEqual((w["event_id"], w["record_id"], w["opcode"], w["level"]), ("22", 66, "Info", "information"))
+        self.assertEqual(w["event_data"], {"UtcTime": "2024-05-14 12:00:18.569", "QueryName": "example.com"})
+        self.assertEqual(w["user"], {"identifier": "S-1-5-18"})
+        self.assertEqual((d["@timestamp"], d["event"]["code"], d["host"]["name"]),
+                         ("2024-05-14T12:00:18.571Z", "22", "WS-1.lab.local"))
+        self.assertNotIn("keywords", w)  # Sysmon events carry no audit keywords
+
+    def test_winlog_document_audit_outcome_and_shift(self):
+        sec = self.SYSMON.replace("0x8000000000000000", "0x8010000000000000")
+        self.assertEqual(forge.winlog_document(sec)["event"]["outcome"], "failure")
+        d = forge.winlog_document(self.SYSMON.replace("0x8000000000000000", "0x8020000000000000"), 2000)
+        self.assertEqual((d["winlog"]["keywords"], d["event"]["outcome"]), (["Audit Success"], "success"))
+        self.assertEqual(d["winlog"]["event_data"]["UtcTime"], "2024-05-14 12:00:20.569")
+        self.assertIn("2024-05-14T12:00:20.5713325Z", d["event"]["original"])
+
+    def test_xml_events_yield_compact_events(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "windows_event_sysmon.xml"
+            f.write_text("<?xml version='1.0'?>\n<Events>\n" + self.SYSMON + "\n" + self.SYSMON + "\n</Events>\n", encoding="utf-8")
+            evs = list(forge.xml_events(f))
+            self.assertEqual(len(evs), 2)
+            self.assertNotIn("\n", evs[0])
+            self.assertEqual(forge.winlog_document(evs[1])["winlog"]["event_id"], "22")
+
+    def test_link_pipelines_are_followed(self):
+        class FakeEs:
+            def __init__(self):
+                self.puts = {}
+            def call(self, method, path, body=None):
+                self.puts[path] = body
+                return {}
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest("PyYAML not installed")
+        with tempfile.TemporaryDirectory() as d:
+            pkg = Path(d) / "windows"
+            pipes = pkg / "data_stream" / "sysmon_operational" / "elasticsearch" / "ingest_pipeline"
+            pipes.mkdir(parents=True)
+            (pkg / "_dev" / "shared" / "ingest_pipeline").mkdir(parents=True)
+            (pkg / "manifest.yml").write_text('version: 9.9.9\n', encoding="utf-8")
+            (pkg / "_dev" / "shared" / "ingest_pipeline" / "sysmon_operational.yml").write_text(
+                "processors:\n- set:\n    field: x\n    value: 1\n", encoding="utf-8")
+            (pipes / "default.yml.link").write_text("../../../../_dev/shared/ingest_pipeline/sysmon_operational.yml abc123\n", encoding="utf-8")
+            es = FakeEs()
+            forge.install_pipelines(es, Path(d), forge._wanted({"sysmon"}), offset_ms=500)
+            self.assertIn("/_ingest/pipeline/logs-windows.sysmon_operational-9.9.9", es.puts)
+            # XML sources are shifted before conversion, so the wrapper must not shift them again
+            wrapper = es.puts["/_ingest/pipeline/olympus-evidenceforge-windows.sysmon_operational"]["processors"]
+            self.assertEqual(len(wrapper), 1)
+
 
 class ParserTests(unittest.TestCase):
     def test_commands_parse(self):

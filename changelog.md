@@ -17,7 +17,8 @@
 - New: PowerShell modules for the Windows victim (`windows_hardening`, `windows_audit_policy`,
   `sysmon`, `elastic_agent_enroll`, `atomic_red_team`, `caldera_agent`).
 - New: `olympus dataset forge` loads EvidenceForge Zeek, Cisco ASA and Snort data into Elasticsearch through the
-  Elastic integrations' own ingest pipelines (prototype).
+  Elastic integrations' own ingest pipelines (prototype); Sysmon and Windows Security XML are converted to winlog
+  documents first.
 - New: scenario framework (`scenarios/*.yml`) and headless dataset runner that exports in OTRF
   Security-Datasets style.
 - New: `packer/wsl/build.sh` builds boxes from WSL2 on Windows with `--provider virtualbox|vmware|qemu`.
