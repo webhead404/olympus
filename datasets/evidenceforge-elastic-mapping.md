@@ -4,7 +4,8 @@ How each EvidenceForge (EF) output would look if an Elastic Agent had collected
 it. Built from the field definitions, agent stream configs and pipeline test
 fixtures in `elastic/integrations` (main at 172996cb; package versions below)
 compared with the branch-office bundle in `~/ef-out`. Read from the fixtures
-only: no EF record has been run through the real ingest pipelines yet.
+first, then confirmed for Zeek, ASA and Snort by running 200 EF records per
+source through the real ingest pipelines (see "Simulation results").
 
 The eCAR to Elastic Defend converter already covers EF's EDR source. This
 covers the rest.
@@ -76,6 +77,37 @@ hand-written field mapping.
 - **`event.original`.** Pipelines expect it for `preserve_original_event`;
   EF's text lines supply it as `message`.
 
+## Simulation results (Zeek, ASA, Snort)
+
+The integration pipelines were loaded into the lab Elasticsearch from the
+package files (with `{{ IngestPipeline }}` names substituted) and EF records
+were run through `_ingest/pipeline/_simulate`, wrapped as `{"message": <line>}`
+plus `tags: [preserve_original_event]` (and, for Snort, the `_tmp` fields the
+Agent processors add). First 200 records per file:
+
+| Dataset | Records | Parsed | Notes |
+|---|---|---|---|
+| zeek connection | 200 | 200 | full ECS: `source/destination.*`, `network.community_id`, `event.duration` |
+| zeek dns, http, ssl, files | 200 each | 200 each | http also gets `user_agent.*` and source GeoIP/ASN |
+| zeek x509 | 200 | 191 | 9 fail: EF writes `certificate.exponent: ""` (29 of 531 certs) and the pipeline's `convert` rejects it. Zeek omits the field when unset, so the adapter should drop empty strings |
+| zeek pe, ocsp, dhcp | 2 / 33 / 27 | all | |
+| cisco_asa | 200 | 200 | `event.code`, `event.action: flow-creation`, `cisco.asa.*`, `observer.*`, community id |
+| snort | 56 | 56 | `rule.*`, `snort.gid`, `network.*`, source GeoIP/ASN |
+
+Findings:
+- No pipeline errors apart from the x509 exponent. The Zeek JSON, ASA lines and
+  Snort fast lines need no reshaping.
+- **Year.** ASA and Snort lines carry no year, so the pipelines used the
+  current one (2026-05-14, EF's data is 2024-05-14). The adapter must either
+  rebase or supply the year.
+- `event.dataset`, `data_stream.*`, `host.*` and `agent.*` are added by Fleet
+  and the Agent, not the pipeline, so the adapter has to set them.
+- Pipelines are standalone: only Snort uses sub-pipelines (`json`, `plaintext`).
+  Loading them takes a plain PUT, so Kibana/Fleet is not needed for this. The
+  index templates and mappings are still missing without the packages installed.
+- Not yet tested: Sysmon and Windows Security (need the XML conversion first),
+  nginx/Apache, UFW syslog, proxy.
+
 ## Proposed approach (not started)
 
 1. Add an Elastic target next to EF's `default` / `sof-elk` / `splunk` ones as
@@ -93,8 +125,9 @@ hand-written field mapping.
 
 ## Open questions
 
-- Do the pipelines accept EF's records as-is? Only fixture comparison so far.
-- Is the lab's Kibana/Fleet set up to install integration packages, or does
-  Olympus load the pipelines itself from the package files?
+- Do the remaining sources parse as-is? Zeek, ASA and Snort do (see above).
+- Install the integration packages through Fleet, or load the pipelines and
+  templates from the package files? Pipelines alone load fine; templates
+  would still be needed.
 - UFW and proxy: custom pipeline or change EF's output?
 - bash history: process events or custom log?
