@@ -17,9 +17,16 @@ Olympus-side adapters. Fork vs. dependency is undecided.
       (Linux eCAR flows, `System` process flows); make `labels.*` searchable on
       Defend documents; use `ground_truth_events` to score detection rules
       (did a rule fire on each labeled event).
-- [ ] **Scenario compiler.** Turn Olympus scenarios into EvidenceForge
-      storylines driven by Atomic Red Team / Caldera. Largest item. First read
-      EvidenceForge's scenario reference.
+- [x] **Scenario compiler** (`olympus dataset compile`): first version turns
+      Atomic Red Team tests and Caldera adversaries into the storyline of an
+      EvidenceForge scenario. Remaining: only `process` events are emitted, so no
+      network, file, registry or credential events of their own (a Ransack
+      exfil step produces a process but not the upload's flow); one host and one
+      actor per scenario; Caldera facts are fixed defaults, not learned from
+      earlier steps; skipped tests (needing atomics files, unresolved arguments)
+      are only reported; Atomic's `elevation_required`/cleanup/prerequisites are
+      ignored; pick which test per technique (first runnable today); reading the
+      Olympus scenario's own `hosts` to choose targets.
 - [ ] **Other log sources into Elasticsearch.** eCAR (Defend) and, through
       `olympus dataset forge`, Zeek, ASA, Snort, Sysmon, Windows Security, Apache,
       Squid, syslog and UFW are loaded. Bash history is not (no integration). Plan: use Elastic's own integration pipelines. Source-by-source

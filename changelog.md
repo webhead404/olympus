@@ -19,6 +19,9 @@
 - New: `olympus dataset forge` loads EvidenceForge Zeek, Cisco ASA, Snort, Sysmon, Windows Security, Apache, Squid, syslog and UFW
   data into Elasticsearch through the Elastic integrations' own ingest pipelines (prototype); Windows XML, proxy
   and syslog lines are first reshaped to what the Agent inputs would read.
+- New: `olympus dataset compile` turns Atomic Red Team techniques and Caldera adversaries (read from checkouts of
+  redcanaryco/atomic-red-team and mitre/stockpile) into the storyline of an EvidenceForge scenario, reusing a base
+  scenario's environment and baseline, so EvidenceForge simulates and labels the attack.
 - New: `olympus dataset truth` links EvidenceForge's ground truth to the loaded documents: an answer-key index per
   occurrence plus `labels.evidenceforge_*` on the matching logs (prototype).
 - New: scenario framework (`scenarios/*.yml`) and headless dataset runner that exports in OTRF

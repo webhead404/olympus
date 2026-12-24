@@ -157,3 +157,37 @@ is accepted), and all 53
 "should be absent" expectations are absent. The 11 `missing` ones are real mirror gaps the check exposed:
 eCAR flows of Linux hosts and flows of the `System` process, which the Windows-only mirror skips.
 
+
+## Attacks as EvidenceForge storylines (prototype)
+
+`olympus dataset compile` is the simulated counterpart of `olympus dataset run`: instead of executing an attack
+on lab VMs, it reads the same definitions and writes them as the storyline of an EvidenceForge scenario, so
+EvidenceForge generates the telemetry and its ground truth labels every step.
+
+```powershell
+# one-time: the attack definitions, read as data and never run (not vendored here)
+git clone --depth 1 --filter=blob:none --sparse https://github.com/redcanaryco/atomic-red-team ; git -C atomic-red-team sparse-checkout set atomics
+git clone --depth 1 https://github.com/mitre/stockpile
+
+olympus dataset compile --base <EvidenceForge>/scenarios/branch-office-example/scenario.yaml `
+  --host WS-NKAPOOR-01 --actor nina.kapoor --atomics atomic-red-team --stockpile stockpile `
+  --technique T1082 --adversary de07f52d-9928-4071-9142-cb1d3bd851e8 --out out/scenario.yaml
+```
+
+`--scenario ransomware-sim` takes the techniques (or Caldera adversary) from an Olympus scenario file instead.
+Then `eforge validate`/`eforge generate` the result and load it with `dataset forge`, `defend` and `truth` as usual.
+
+- The base scenario's environment, personas and baseline are reused; its storyline is replaced (keep it first
+  with `--keep-storyline`). The attack starts at `--start` (default `+2h`) with a console logon (Windows) or SSH
+  session (Linux, `--source-ip`) as `--actor`, then one storyline step per test or ability, `--spacing` apart.
+- Each step carries `process` events with the command lines the shell would run (`cmd.exe /c`, `powershell.exe
+  -NoProfile -Command`, `sh -c`) and its ATT&CK id. EvidenceForge adds the process tree, Sysmon, Security and
+  eCAR records, and the network traffic its model attaches to those processes.
+- Atomic Red Team: the first test that runs on the host's OS is used (`--tests 1,3` picks numbers). Tests that
+  need files from the atomics folder or have an argument without a default are skipped and reported.
+- Caldera: abilities run in the adversary's order, preferring PowerShell on Windows. Facts Caldera learns while
+  running (staged directory, found file, server) are fixed defaults here, built from the actor's profile;
+  override with `--fact trait=value`. Facts from Caldera's `basic` source respect its allow/deny rules.
+- Tested on the branch-office base: Ransack plus T1082 compiled to 16 steps on a Windows workstation, validated,
+  generated, loaded into its own namespace (`--namespace atk`) and linked: 569 occurrences, the process steps
+  found exactly in Sysmon and Security and approximately in the Defend mirror.

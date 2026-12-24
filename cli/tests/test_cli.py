@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from olympus import core, dataset, defend, forge, truth  # noqa: E402
+from olympus import attack, core, dataset, defend, forge, truth  # noqa: E402
 from olympus.__main__ import build_parser  # noqa: E402
 
 CFG = {
@@ -411,6 +411,145 @@ class TruthTests(unittest.TestCase):
     def test_purge_refuses_default(self):
         with self.assertRaises(core.OlympusError):
             truth.purge(None, "default")
+
+
+class AttackTests(unittest.TestCase):
+    ATOMIC = """attack_technique: T1082
+display_name: System Information Discovery
+atomic_tests:
+- name: needs files
+  supported_platforms: [windows]
+  executor: {name: command_prompt, command: 'run $PathToAtomicsFolder\\x.bat'}
+- name: no default
+  supported_platforms: [windows]
+  input_arguments: {out: {default: ''}}
+  executor: {name: command_prompt, command: 'dir > #{out}'}
+- name: sysinfo
+  supported_platforms: [windows]
+  input_arguments: {file: {default: 'C:\\t.txt'}}
+  executor:
+    name: command_prompt
+    command: |
+      systeminfo
+      dir > #{file}
+- name: linux one
+  supported_platforms: [linux]
+  executor: {name: sh, command: uname -a}
+"""
+    ABILITIES = """- id: aaa
+  name: Find files
+  tactic: collection
+  technique: {attack_id: T1005, name: Data from Local System}
+  platforms:
+    windows:
+      psh,pwsh:
+        command: |
+          Get-ChildItem C:\\Users -Include *.#{file.sensitive.extension};
+          exit 0;
+    linux:
+      sh:
+        command: |
+          find / -name '*.#{file.sensitive.extension}'
+- id: bbb
+  name: Stage
+  tactic: collection
+  technique: {attack_id: T1074.001, name: Staged}
+  platforms:
+    windows:
+      psh:
+        command: |
+          Copy-Item #{host.file.path[filters(max=3)]} #{host.dir.staged[filters(max=1)]}
+- id: ccc
+  name: Needs unknown
+  tactic: discovery
+  technique: {attack_id: T1087, name: Accounts}
+  platforms:
+    windows:
+      cmd:
+        command: |
+          net user #{mystery.fact}
+"""
+    ADVERSARY = "id: adv1\nname: Demo\natomic_ordering:\n  - aaa\n  - bbb\n  - ccc\n  - zzz\n"
+    SOURCE = """facts:
+  - {trait: file.sensitive.extension, value: exe}
+  - {trait: file.sensitive.extension, value: wav}
+rules:
+  - {action: DENY, trait: file.sensitive.extension, match: '.*'}
+  - {action: ALLOW, trait: file.sensitive.extension, match: wav}
+"""
+    BASE = {"name": "base", "environment": {"domain": "corp.example",
+            "users": [{"username": "ann"}], "systems": [{"hostname": "WS-1", "os": "Windows 10"},
+                                                        {"hostname": "LX-1", "os": "Ubuntu 22.04"}]},
+            "storyline": [{"id": "old"}]}
+
+    def setUp(self):
+        import tempfile as tf
+        self.tmp = tf.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "atomics" / "T1082").mkdir(parents=True)
+        (root / "atomics" / "T1082" / "T1082.yaml").write_text(self.ATOMIC, encoding="utf-8")
+        data = root / "data"
+        for sub in ("abilities/collection", "adversaries", "sources"):
+            (data / sub).mkdir(parents=True)
+        (data / "abilities/collection/a.yml").write_text(self.ABILITIES, encoding="utf-8")
+        (data / "adversaries/adv1.yml").write_text(self.ADVERSARY, encoding="utf-8")
+        (data / "sources/ed32b9c3-9593-4c33-b0db-e2007315096b.yml").write_text(self.SOURCE, encoding="utf-8")
+        self.root = root
+        self.stock = root
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_atomic_picks_first_runnable_test_and_skips_unrunnable(self):
+        steps, notes = attack.atomic_steps(self.root, "T1082", "windows")
+        self.assertEqual(len(steps), 1)
+        self.assertIn("sysinfo", steps[0]["name"])
+        self.assertEqual([e["command_line"] for e in steps[0]["events"]],
+                         ["cmd.exe /c systeminfo", "cmd.exe /c dir > C:\\t.txt"])
+        self.assertEqual(steps[0]["technique"], "T1082 - System Information Discovery")
+        self.assertEqual(len(notes), 2)  # the two tests passed over are reported
+        self.assertEqual(attack.atomic_steps(self.root, "T1082", "windows", [1])[1][0].split(": ")[1][:7], "skipped")
+        steps, _ = attack.atomic_steps(self.root, "T1082", "linux")
+        self.assertEqual(steps[0]["events"][0]["command_line"], "sh -c 'uname -a'")
+        with self.assertRaises(core.OlympusError):
+            attack.atomic_steps(self.root, "T9999", "windows")
+
+    def test_caldera_resolves_facts_and_reports_skips(self):
+        facts = attack.runtime_facts("windows", "ann", "WS-1", "corp.example")
+        steps, notes, adv = attack.caldera_steps(self.stock, "adv1", "windows", facts)
+        self.assertEqual(adv["name"], "Demo")
+        self.assertEqual([s["name"] for s in steps], ["Find files (Caldera collection)", "Stage (Caldera collection)"])
+        ps = steps[0]["events"][0]["command_line"]
+        self.assertTrue(ps.startswith("powershell.exe -NoProfile -Command "))
+        self.assertIn("*.wav", ps)  # the exe fact is denied by the source's rules, wav allowed
+        self.assertIn("exit 0", ps)
+        self.assertIn("C:\\Users\\ann\\staged", steps[1]["events"][0]["command_line"])
+        self.assertTrue(any("mystery.fact" in n for n in notes))
+        self.assertTrue(any("zzz" in n for n in notes))
+        self.assertEqual(attack.caldera_steps(self.stock, "adv1", "linux", facts)[1][0].split(": ")[0], "Stage")
+
+    def test_compile_builds_storyline(self):
+        steps, _ = attack.atomic_steps(self.root, "T1082", "windows")
+        sc = attack.compile_scenario(self.BASE, steps, "ws-1", "ann", "+2h", "90s", "n", "d")
+        self.assertEqual([e["id"] for e in sc["storyline"]], ["atk-000", "atk-001"])  # base storyline dropped
+        self.assertEqual(sc["storyline"][0]["events"][0]["type"], "logon")
+        self.assertEqual((sc["storyline"][0]["time"], sc["storyline"][1]["time"]), ("+2h", "+2h1m"))
+        self.assertEqual(sc["storyline"][1]["events"][0]["technique"], steps[0]["technique"])
+        self.assertNotIn("technique", sc["storyline"][1]["events"][1])
+        linux = attack.compile_scenario(self.BASE, steps, "LX-1", "ann", "+1h", "1m", "n", "d", True, "10.0.0.9")
+        self.assertEqual([e["id"] for e in linux["storyline"]], ["old", "atk-000", "atk-001"])
+        self.assertEqual(linux["storyline"][1]["events"][0], {"type": "ssh_session", "source_ip": "10.0.0.9",
+                                                              "technique": "T1021.004 - Remote Services: SSH"})
+        with self.assertRaises(core.OlympusError):
+            attack.compile_scenario(self.BASE, steps, "WS-1", "mallory", "+1h", "1m", "n", "d")
+        with self.assertRaises(core.OlympusError):
+            attack.compile_scenario(self.BASE, steps, "NOPE", "ann", "+1h", "1m", "n", "d")
+
+    def test_offsets_round_trip(self):
+        self.assertEqual(attack.offset(attack.parse_span("+1h5m30s")), "+1h5m30s")
+        self.assertEqual(attack.offset(90), "+1m30s")
+        with self.assertRaises(core.OlympusError):
+            attack.parse_span("soon")
 
 
 class ParserTests(unittest.TestCase):

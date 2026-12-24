@@ -10,7 +10,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import dataset, defend, forge, truth
+from . import attack, dataset, defend, forge, truth
 from .core import (ANSIBLE, PACKER, REPO, OlympusError, enabled_vms, host_arch, host_os,
                    info, list_scenarios, load_resolved, load_secrets, render_inventory, resolve, run,
                    vagrant, which)
@@ -233,6 +233,59 @@ def cmd_defend(args) -> int:
     return 0
 
 
+def cmd_compile(args) -> int:
+    """Write an EvidenceForge scenario whose storyline is Atomic Red Team tests or a Caldera adversary."""
+    import yaml
+    if not (args.base and args.host and args.actor and args.out):
+        raise OlympusError("dataset compile needs --base (EvidenceForge scenario.yaml), --host, --actor and --out")
+    if not (args.atomics or args.stockpile):
+        raise OlympusError("dataset compile needs --atomics (atomic-red-team checkout) and/or --stockpile (mitre/stockpile checkout)")
+    if len(args.host) != 1:
+        raise OlympusError("dataset compile takes exactly one --host (an EvidenceForge system hostname)")
+    host = args.host[0]
+    base = yaml.safe_load(Path(args.base).read_text(encoding="utf-8"))
+    platform = attack.platform_of(attack.system_of(base, host)["os"])
+    techniques, adversary = list(args.technique or []), args.adversary
+    if args.scenario:  # an Olympus scenario names its own attacks
+        own = yaml.safe_load((REPO / "scenarios" / f"{args.scenario}.yml").read_text(encoding="utf-8")) or {}
+        techniques = techniques or list(own.get("atomic_techniques") or [])
+        adversary = adversary or own.get("caldera_adversary")
+    if not techniques and not adversary:
+        raise OlympusError("nothing to compile: pass --technique, --adversary, or a --scenario that names them")
+    steps, notes, label = [], [], []
+    if techniques:
+        if not args.atomics:
+            raise OlympusError("atomic techniques need --atomics")
+        tests = [int(n) for n in args.tests.split(",")] if args.tests else None
+        for tech in techniques:
+            got, skipped = attack.atomic_steps(Path(args.atomics), tech, platform, tests)
+            steps += got
+            notes += skipped
+        label.append("Atomic Red Team " + ", ".join(techniques))
+    if adversary:
+        if not args.stockpile:
+            raise OlympusError("a Caldera adversary needs --stockpile")
+        facts = attack.runtime_facts(platform, args.actor, host, base.get("environment", {}).get("domain", ""))
+        facts.update(dict(f.split("=", 1) for f in args.fact or []))
+        got, skipped, adv = attack.caldera_steps(Path(args.stockpile), adversary, platform, facts)
+        steps += got
+        notes += skipped
+        label.append(f"Caldera adversary {adv.get('name', adversary)}")
+    for n in notes:
+        info(n)
+    if not steps:
+        raise OlympusError(f"no runnable steps for {platform}")
+    name = args.name or "olympus-" + "-".join(t.lower() for t in techniques or [adversary[:8]])[:48]
+    scenario = attack.compile_scenario(base, steps, host, args.actor, args.start, args.spacing, name,
+                                       f"{'; '.join(label)} on {host}, compiled by olympus.",
+                                       keep_storyline=args.keep_storyline, source_ip=args.source_ip)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(attack.dump(scenario), encoding="utf-8", newline="\n")
+    info(f"wrote {out}: {len(steps)} storyline steps on {host} ({platform}), {len(notes)} skipped")
+    return 0
+
+
 def cmd_forge(args) -> int:
     from datetime import datetime, timezone
     from pathlib import Path
@@ -299,6 +352,8 @@ def cmd_dataset(args) -> int:
         return cmd_truth(args)
     if args.action == "forge":
         return cmd_forge(args)
+    if args.action == "compile":
+        return cmd_compile(args)
     cfg = resolve(args.scenario) if args.scenario else load_resolved()
     secrets = load_secrets()
     vms = enabled_vms(cfg)
@@ -363,7 +418,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_scenario)
 
     ds = sub.add_parser("dataset", help="generate labeled telemetry datasets headlessly")
-    ds.add_argument("action", choices=["run", "defend", "forge", "truth"])
+    ds.add_argument("action", choices=["run", "defend", "forge", "truth", "compile"])
     ds.add_argument("--scenario", "-s")
     ds.add_argument("--technique", "-t", action="append", help="ATT&CK id (repeatable)")
     ds.add_argument("--host", action="append", help="victim VM name (repeatable)")
@@ -383,6 +438,16 @@ def build_parser() -> argparse.ArgumentParser:
     ds.add_argument("--bundle", help="forge: root of an EvidenceForge output folder (holds data/ and COLLECTION_PROFILE.json)")
     ds.add_argument("--packages", help="forge: packages/ folder of an elastic/integrations checkout")
     ds.add_argument("--only", help="forge: comma list of sources: zeek, asa, snort, sysmon, winsec, web, proxy, syslog (default all)")
+    ds.add_argument("--base", help="compile: EvidenceForge scenario.yaml whose environment and baseline are reused")
+    ds.add_argument("--actor", help="compile: user (or root/SYSTEM) the attack runs as")
+    ds.add_argument("--atomics", help="compile: atomic-red-team checkout (holds atomics/)")
+    ds.add_argument("--stockpile", help="compile: mitre/stockpile checkout (holds data/abilities)")
+    ds.add_argument("--source-ip", help="compile: where the attacker's session comes from (default: EvidenceForge picks)")
+    ds.add_argument("--fact", action="append", help="compile: Caldera fact override trait=value (repeatable)")
+    ds.add_argument("--name", help="compile: scenario name (default derived from the attack)")
+    ds.add_argument("--start", default="+2h", help="compile: when the first step runs, as an offset into the window (default +2h)")
+    ds.add_argument("--spacing", default="3m", help="compile: gap between steps (default 3m)")
+    ds.add_argument("--keep-storyline", action="store_true", help="compile: keep the base scenario's own storyline before the compiled steps")
     ds.add_argument("--no-label", action="store_true", help="truth: build the answer key but do not label the log documents")
     ds.add_argument("--compare", help="defend: glob of real events.json files to diff field coverage against")
     ds.set_defaults(func=cmd_dataset)
