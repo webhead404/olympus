@@ -125,6 +125,9 @@ def passthrough(verb: str):
             cmd.append("--force")
         if verb == "up" and args.provider:
             cmd += ["--provider", args.provider]
+            # The Vagrantfile picks synced-folder and WinRM settings from its own provider choice, which
+            # prefers VMware whenever the plugin is installed, so it must see the override as well.
+            extra["VAGRANT_DEFAULT_PROVIDER"] = args.provider
         if verb == "provision":
             # Providers that rsync the repo into the guest (everything but VMware) do not re-sync
             # on `vagrant provision`, so edited roles would be ignored. Harmless on VMware.
