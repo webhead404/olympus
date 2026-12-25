@@ -62,7 +62,7 @@ Olympus-side adapters. Fork vs. dependency is undecided.
 - [ ] Run the GitHub workflows (never run).
 - [ ] Test `elastomic` and `windows11` builds through the WSL wrapper.
 - [ ] Test ARM QEMU boxes.
-- [ ] Test the full lab on libvirt (all three boxes boot from WSL; elastomic provisions to a healthy Elasticsearch 9.5.7; rocky9/windows11 agent enrolment and scenarios not yet run).
+- [x] Test the full lab on libvirt from WSL: all three VMs provision and the rocky9 and windows11 Elastic Agents enrol and report online. Scenarios not yet run on libvirt.
 - [ ] Test the native Linux path: bootstrap script and runner on a real
       Linux machine.
 
