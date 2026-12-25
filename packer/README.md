@@ -97,7 +97,7 @@ through [`wsl/win`](wsl/win)), so only `xorriso` has to be installed in WSL. For
 * [`wsl/relay.py`](wsl/relay.py) connects Packer to the VM's SSH or WinRM port, which WSL can't reach
   directly under its default (NAT) networking.
 
-Only `rocky9` has been built this way; `elastomic` and `windows11` are untested from WSL. This is separate from the Linux runner below, which needs no wrapper.
+All three boxes (`rocky9`, `elastomic`, `windows11`) have been built from WSL for both `virtualbox` and `qemu`. The QEMU boxes were built but not yet booted under libvirt; `vmware` is untested. This is separate from the Linux runner below, which needs no wrapper.
 
 ## CI
 

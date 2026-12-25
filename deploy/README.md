@@ -52,7 +52,7 @@ elastomic's enrollment share at `http://<elastomic>:8088/`, which serves only `c
   Windows). Run `vagrant rsync` after you edit roles.
   `vagrant-qemu` doesn't configure private networks, so `providers/qemu.rb` attaches a shared
   multicast NIC with a fixed MAC to each VM, and `scripts/qemu-lab-nic.sh` assigns it the VM's
-  `ip`. This applies to Linux guests only, since there is no QEMU Windows box.
+  `ip`. This applies to Linux guests only, since the QEMU Windows box is untested under libvirt.
 * **libvirt under WSL2:** possible for testing Linux boxes, with Ubuntu 24.04 in WSL2 and nested KVM.
   Install `vagrant`, `libvirt-daemon`, `libvirt-clients`, `dnsmasq-base`, `libvirt-dev`, `build-essential`,
   `ruby-dev` and `pkg-config`, then `vagrant plugin install vagrant-libvirt`. WSL has no systemd, so

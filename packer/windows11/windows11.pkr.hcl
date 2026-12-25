@@ -112,19 +112,21 @@ source "qemu" "windows11" {
   memory            = var.memory
   disk_size         = var.disk_size
   format            = "qcow2"
-  disk_interface    = "sata"
+  disk_interface    = "ide"
   net_device        = "e1000e"
   cd_content        = local.cd_content
   cd_files          = local.cd_files
   cd_label          = "OLYMPUS"
   headless          = var.headless
-  boot_wait         = "2s"
-  boot_command      = local.boot_command
-  communicator      = "winrm"
-  winrm_username    = "vagrant"
-  winrm_password    = "vagrant"
-  winrm_timeout     = local.winrm_timeout
-  shutdown_command  = "shutdown /s /t 10 /f /d p:4:1 /c \"Packer shutdown\""
+  boot_wait         = "4s"
+  # OVMF takes several seconds to reach the "Press any key to boot from CD"
+  # prompt, so keep pressing space for ~40 s rather than three times.
+  boot_command     = [join("", [for i in range(20) : "<spacebar><wait2s>"])]
+  communicator     = "winrm"
+  winrm_username   = "vagrant"
+  winrm_password   = "vagrant"
+  winrm_timeout    = local.winrm_timeout
+  shutdown_command = "shutdown /s /t 10 /f /d p:4:1 /c \"Packer shutdown\""
 }
 
 build {
