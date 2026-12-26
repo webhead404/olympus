@@ -1,0 +1,7 @@
+---
+- name: Olympus | apply packaged roles
+  ansible.builtin.include_role:
+    name: "{{ role_path }}/vendor/{{ olympus_role }}"
+  loop: "{{ olympus_roles }}"
+  loop_control:
+    loop_var: olympus_role

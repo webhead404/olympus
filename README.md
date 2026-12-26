@@ -27,7 +27,7 @@ token, and TLS is verified end to end.
 
 ## Requirements
 
-Build and run steps per host and hypervisor, with test status, are in [docs/platforms.md](docs/platforms.md).
+Build and run steps per host and hypervisor, with test status, are in [docs/platforms.md](docs/platforms.md). To deploy to a Ludus server instead, see [docs/ludus.md](docs/ludus.md).
 
 **To deploy, a host needs only [Vagrant](https://developer.hashicorp.com/vagrant/install) and a hypervisor.**
 It doesn't need Ansible, WSL or Docker: Linux guests run Ansible themselves and Windows is provisioned

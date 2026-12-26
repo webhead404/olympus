@@ -1,0 +1,7 @@
+---
+# Set by `olympus ludus export` through role_vars. The roles under vendor/ are the Olympus Ansible
+# roles from ansible/roles, copied in by `olympus ludus package`.
+olympus_roles: []
+olympus_vm: "{{ inventory_hostname }}"
+olympus: {}
+olympus_secrets: {}

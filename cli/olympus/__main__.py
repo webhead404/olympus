@@ -10,7 +10,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import attack, dataset, defend, forge, truth
+from . import attack, dataset, defend, forge, ludus, truth
 from .core import (ANSIBLE, PACKER, REPO, OlympusError, enabled_vms, host_arch, host_os,
                    info, list_scenarios, load_resolved, load_secrets, render_inventory, resolve, run,
                    vagrant, which)
@@ -134,6 +134,12 @@ def passthrough(verb: str):
             vagrant(["rsync", *args.machines], scenario=args.scenario, check=False)
         return vagrant(cmd, scenario=args.scenario, check=False, extra_env=extra).returncode
     return handler
+
+
+def cmd_ludus(args) -> int:
+    # resolved.json is written by the Vagrantfile; refresh it so the scenario and local config apply.
+    vagrant(["status"], scenario=args.scenario, check=False, capture=True)
+    return ludus.cmd_ludus(args)
 
 
 def cmd_creds(args) -> int:
@@ -419,6 +425,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("action", choices=["list", "show", "render"])
     s.add_argument("name", nargs="?")
     s.set_defaults(func=cmd_scenario)
+
+    lu = sub.add_parser("ludus", help="deploy the range to a Ludus server (untested against a live server)")
+    lu.add_argument("action", choices=["export", "package", "deploy"],
+                    help="export: write the Ludus range config; package: build the olympus_linux and "
+                         "olympus_windows roles; deploy: both, then add the roles and deploy with the ludus CLI")
+    lu.add_argument("--scenario", "-s", help="scenarios/<name>.yml to layer over the config")
+    lu.add_argument("--out", help="output folder (default deploy/.state/ludus)")
+    lu.add_argument("--template", action="append", metavar="VM=TEMPLATE",
+                    help="Ludus template for a VM name or for elastic|linux|windows (repeatable)")
+    lu.add_argument("--tags", help="deploy: only run these Ludus tags, e.g. user-defined-roles")
+    lu.add_argument("--dry-run", action="store_true", help="deploy: print the ludus commands instead of running them")
+    lu.set_defaults(func=cmd_ludus)
 
     ds = sub.add_parser("dataset", help="generate labeled telemetry datasets headlessly")
     ds.add_argument("action", choices=["run", "defend", "forge", "truth", "compile"])

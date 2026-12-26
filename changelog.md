@@ -6,6 +6,8 @@
   `scenarios/`, `datasets/`, `cli/`. The v1 tree moved to `legacy/`.
 - New: containerized Elastic 9.x detection stack (vendored peasead/elastic-container) inside a lean
   `elastomic` Ubuntu VM, with idempotent Fleet reconciliation and verified TLS everywhere.
+- New: `olympus ludus export|package|deploy` deploys the range to a Ludus server: a range config using the
+  `badsectorlabs` Elastic roles plus `olympus_linux` and `olympus_windows` roles. Offline-tested only; see `docs/ludus.md`.
 - New: provider abstraction, VMware-first (Workstation/Fusion), with VirtualBox, libvirt, QEMU and
   Parallels as alternatives. Boxes are selected by architecture, so Apple Silicon runs native arm64
   guests.

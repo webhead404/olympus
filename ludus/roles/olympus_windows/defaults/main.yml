@@ -1,0 +1,9 @@
+---
+# Set by `olympus ludus export` through role_vars. files/modules holds the PowerShell modules from
+# windows/modules, copied in by `olympus ludus package`.
+olympus_modules: []
+olympus_env: {}
+olympus_windows_dir: 'C:\ProgramData\Olympus\modules'
+# Ludus puts every VM of a range on 10.<range>.0.0/16; the lab firewall rule needs a CIDR.
+olympus_lab_cidr: >-
+  {{ ((ansible_ip_addresses | default([])) | select('match', '^10\\.') | list | first | default('10.0.0.0')).split('.')[0:2] | join('.') ~ '.0.0/16' }}

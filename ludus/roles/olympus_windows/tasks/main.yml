@@ -1,0 +1,21 @@
+---
+- name: Olympus | create the module directory
+  ansible.windows.win_file:
+    path: "{{ olympus_windows_dir }}"
+    state: directory
+
+- name: Olympus | copy the modules
+  ansible.windows.win_copy:
+    src: "modules/{{ item }}.ps1"
+    dest: "{{ olympus_windows_dir }}\\{{ item }}.ps1"
+  loop: "{{ olympus_modules }}"
+
+- name: Olympus | run the modules
+  ansible.windows.win_shell: >-
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{{ olympus_windows_dir }}\\{{ item }}.ps1"
+  args:
+    executable: cmd
+  environment: "{{ {'OLYMPUS_VM': inventory_hostname, 'OLYMPUS_LAB_CIDR': olympus_lab_cidr} | combine(olympus_env) }}"
+  loop: "{{ olympus_modules }}"
+  register: olympus_module_run
+  changed_when: "'[olympus:' in olympus_module_run.stdout"

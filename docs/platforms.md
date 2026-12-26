@@ -33,6 +33,8 @@ checked. Everything marked `untested` has never been run, so expect to fix thing
 
 Not supported: Hyper-V (no host-only networking for Vagrant).
 
+Ludus (a Proxmox-based range platform) is a separate deployment target, not a hypervisor row: see [ludus.md](ludus.md). Untested against a live server.
+
 ## 2. Common to every platform
 
 ### 2.1 Install

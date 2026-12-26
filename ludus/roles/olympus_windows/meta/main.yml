@@ -1,0 +1,12 @@
+---
+galaxy_info:
+  role_name: olympus_windows
+  namespace: olympus
+  author: olympus
+  description: Olympus Windows lab posture (Defender mode, audit policy, Atomic Red Team) for a Ludus range
+  license: Apache-2.0
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Windows
+      versions: ["10", "11", "2022"]
+dependencies: []

@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from olympus import attack, core, dataset, defend, forge, truth  # noqa: E402
+from olympus import attack, core, dataset, defend, forge, ludus, truth  # noqa: E402
 from olympus.__main__ import build_parser  # noqa: E402
 
 CFG = {
@@ -411,6 +411,85 @@ class TruthTests(unittest.TestCase):
     def test_purge_refuses_default(self):
         with self.assertRaises(core.OlympusError):
             truth.purge(None, "default")
+
+
+class LudusTests(unittest.TestCase):
+    CFG = {
+        "versions": {"elastic": "9.5.7", "atomics": "master"},
+        "lab": {"name": "olympus", "domain": "olympus.lab", "timezone": "UTC", "network_cidr": "192.168.56.0/24"},
+        "vars": {"defender_mode": "exclusions"},
+        "vms": {
+            "elastomic": {"enabled": True, "os": "linux", "hostname": "elastomic", "ip": "192.168.56.10",
+                          "memory": 6144, "cpus": 4, "roles": ["common", "docker", "elastomic_stack"]},
+            "windows11": {"enabled": True, "os": "windows", "hostname": "windows11", "ip": "192.168.56.11",
+                          "memory": 4096, "cpus": 2,
+                          "modules": ["lab_network", "windows_hardening", "sysmon", "elastic_agent_enroll",
+                                      "atomic_red_team", "caldera_agent"]},
+            "rocky9": {"enabled": True, "os": "linux", "hostname": "rocky9", "ip": "192.168.56.12",
+                       "memory": 1536, "cpus": 1,
+                       "roles": ["common", "victim_services", "elastic_agent", "atomic_red_team"]},
+            "redops": {"enabled": False, "os": "linux", "hostname": "redops", "ip": "192.168.56.20",
+                       "memory": 3072, "cpus": 2, "roles": ["common", "caldera"]},
+        },
+    }
+    SECRETS = {"elastic_password": "pw-e", "samba_decoy_password": "pw-s"}
+
+    def build(self, cfg=None, templates=None):
+        return ludus.build_range(cfg or self.CFG, self.SECRETS, templates)
+
+    def test_every_enabled_vm_becomes_an_entry_with_ludus_addressing(self):
+        rng, _ = self.build()
+        by = {e["vm_name"]: e for e in rng["ludus"]}
+        self.assertEqual(list(by), ["{{ range_id }}-elastomic", "{{ range_id }}-windows11", "{{ range_id }}-rocky9"])
+        self.assertEqual({e["ip_last_octet"] for e in by.values()}, {10, 11, 12})
+        self.assertTrue(all(e["vlan"] == 10 for e in by.values()))
+        self.assertEqual(by["{{ range_id }}-elastomic"]["ram_gb"], 6)
+        self.assertTrue(by["{{ range_id }}-windows11"]["windows"] is not None)
+        self.assertTrue(by["{{ range_id }}-rocky9"]["linux"])
+
+    def test_elastic_roles_and_agent_dependency(self):
+        rng, _ = self.build()
+        by = {e["vm_name"]: e for e in rng["ludus"]}
+        server = by["{{ range_id }}-elastomic"]
+        self.assertEqual(server["roles"], [ludus.ELASTIC_SERVER_ROLE])
+        self.assertEqual(server["role_vars"]["ludus_elastic_password"], "pw-e")
+        agent = by["{{ range_id }}-windows11"]["roles"][0]
+        self.assertEqual(agent["name"], ludus.ELASTIC_AGENT_ROLE)
+        self.assertEqual(agent["depends_on"], [{"vm_name": "{{ range_id }}-elastomic", "role": ludus.ELASTIC_SERVER_ROLE}])
+        self.assertTrue(by["{{ range_id }}-windows11"]["role_vars"]["ludus_elastic_install_sysmon"])
+
+    def test_only_what_ludus_lacks_is_packaged(self):
+        rng, notes = self.build()
+        by = {e["vm_name"]: e for e in rng["ludus"]}
+        win = by["{{ range_id }}-windows11"]["role_vars"]
+        self.assertEqual(win["olympus_modules"], ["windows_hardening", "atomic_red_team"])
+        lin = by["{{ range_id }}-rocky9"]["role_vars"]
+        self.assertEqual(lin["olympus_roles"], ["victim_services", "atomic_red_team"])
+        self.assertEqual(lin["olympus_secrets"], {"samba_decoy_password": "pw-s"})
+        self.assertTrue(any("caldera_agent" in n for n in notes))
+        self.assertFalse(any("lab_network" in n or "sysmon" in n for n in notes))
+
+    def test_template_override_and_octet_collision(self):
+        rng, _ = self.build(templates={"rocky9": "rocky-9-x64-server-template"})
+        self.assertEqual(rng["ludus"][2]["template"], "rocky-9-x64-server-template")
+        cfg = json.loads(json.dumps(self.CFG))
+        cfg["vms"]["rocky9"]["ip"] = "192.168.56.11"
+        with self.assertRaises(core.OlympusError):
+            ludus.build_range(cfg, self.SECRETS)
+
+    def test_render_and_deploy_commands(self):
+        rng, _ = self.build()
+        text = ludus.render(rng)
+        self.assertTrue(text.startswith(ludus.SCHEMA))
+        cmds = ludus.deploy_commands(Path("r"), Path("c.yml"), "user-defined-roles")
+        self.assertEqual(cmds[0][:5], ["ludus", "ansible", "role", "add", "-d"])
+        self.assertEqual(cmds[-1], ["ludus", "range", "deploy", "-t", "user-defined-roles"])
+
+    def test_package_vendors_roles_and_modules(self):
+        with tempfile.TemporaryDirectory() as t:
+            out = ludus.package(Path(t) / "roles")
+            self.assertTrue((out / "olympus_linux" / "vendor" / "victim_services" / "tasks" / "main.yml").exists())
+            self.assertTrue((out / "olympus_windows" / "files" / "modules" / "windows_hardening.ps1").exists())
 
 
 class AttackTests(unittest.TestCase):
