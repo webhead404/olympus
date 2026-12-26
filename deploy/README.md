@@ -62,8 +62,8 @@ elastomic's enrollment share at `http://<elastomic>:8088/`, which serves only `c
   group (add your user to it), the system users `libvirt-qemu` (in group `kvm`) and `libvirt-dnsmasq`,
   `/var/log/libvirt`, `/run/libvirt`, and `/etc/libvirt/libvirtd.conf` with
   `unix_sock_group = "libvirt"`, `unix_sock_rw_perms = "0770"` and `auth_unix_rw = "none"`.
-  Only a box boot and SSH login were verified this way, not full lab provisioning. Vagrant leaves
+  All three VMs were provisioned this way, with their agents enrolled (see `docs/platforms.md`). Vagrant leaves
   imported images in `/var/lib/libvirt/images`; delete them after `vagrant destroy`. The libvirt
-  boxes the repo builds are BIOS boxes (see `packer/README.md`).
+  boxes the repo builds are BIOS boxes, except windows11, which is UEFI (see `packer/README.md`).
 * **Hyper-V** isn't supported, because it has no host-only networking for Vagrant. On Windows hosts
   where Hyper-V is enabled, VMware and VirtualBox run on the Windows Hypervisor Platform.

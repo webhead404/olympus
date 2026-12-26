@@ -1,5 +1,7 @@
 # Packer — golden boxes
 
+Per-platform build and run steps, with what has and hasn't been tested, are in [docs/platforms.md](../docs/platforms.md).
+
 HCL2 templates, one directory per OS. Shared values are in `common/olympus.pkrvars.hcl`. Each
 directory declares the variables it uses, and Packer only warns about shared values that a
 directory doesn't use.
@@ -8,7 +10,7 @@ directory doesn't use.
 |-----------------------------|-----------|---------|------|
 | `elastomic` | `rocky9/` with `-var flavor=elastomic` (Rocky is the default base; tested end to end) | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
 | `rocky9` | `rocky9/` | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
-| `windows11` | `windows11/` | vmware-iso, virtualbox-iso | x86_64, aarch64 (VMware Fusion) |
+| `windows11` | `windows11/` | vmware-iso, virtualbox-iso, qemu (x86_64 only) | x86_64, aarch64 (VMware Fusion) |
 
 ## What gets baked, and what doesn't
 
@@ -88,7 +90,7 @@ through [`wsl/win`](wsl/win)), so only `xorriso` has to be installed in WSL. For
 `.wslconfig` changes are needed:
 
 * **`qemu`** builds `rocky9`, `elastomic` and `windows11` (x86_64 only, needs `ovmf`; installed on SATA and e1000e so no
-  VirtIO disc is needed, and untested so far) as libvirt boxes, which only run on a Linux
+  VirtIO disc is needed) as libvirt boxes, which only run on a Linux
   host with `vagrant-libvirt`. It needs KVM, which WSL2 provides only after `kvm_intel` is loaded, and
   `/dev/kvm` must be openable by your user. After each WSL restart, from PowerShell:
   `wsl -d Ubuntu-24.04 -u root -- sh -c 'modprobe kvm_intel && chmod 666 /dev/kvm'`
