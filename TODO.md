@@ -50,7 +50,7 @@ Olympus-side adapters. Fork vs. dependency is undecided.
 
 - [ ] Label events (they are unlabeled today).
 - [ ] Fill `tactics` and `adversary_view`, which are empty.
-- [x] VMware support: all three VMs provision on VMware Workstation (Windows host) with all agents online. Needs a lab CIDR other than 192.168.56.0/24 while a VirtualBox host-only adapter holds it, and a separate `VAGRANT_DOTFILE_PATH`.
+- [x] VMware support: all three VMs provision on VMware Workstation (Windows host) with all agents online. Only one hypervisor is normally used at a time. When VirtualBox is also installed, its host-only adapter keeps 192.168.56.0/24 even with every VM off, so VMware refuses that CIDR; use another one, or remove the adapter. Running both providers on one checkout also needs a separate `VAGRANT_DOTFILE_PATH`.
 - [ ] Flag failed runs.
 - [ ] Tests for the capture and Caldera runner.
 - [ ] Compress large bundles.
