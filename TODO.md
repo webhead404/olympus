@@ -50,7 +50,7 @@ Olympus-side adapters. Fork vs. dependency is undecided.
 
 - [ ] Label events (they are unlabeled today).
 - [ ] Fill `tactics` and `adversary_view`, which are empty.
-- [ ] VMware support (VirtualBox only today).
+- [x] VMware support: all three VMs provision on VMware Workstation (Windows host) with all agents online. Needs a lab CIDR other than 192.168.56.0/24 while a VirtualBox host-only adapter holds it, and a separate `VAGRANT_DOTFILE_PATH`.
 - [ ] Flag failed runs.
 - [ ] Tests for the capture and Caldera runner.
 - [ ] Compress large bundles.
