@@ -31,6 +31,9 @@ OUT_DIR = STATE / "ludus"
 SCHEMA = "# yaml-language-server: $schema=https://docs.ludus.cloud/schemas/range-config.json"
 ELASTIC_SERVER_ROLE = "badsectorlabs.ludus_elastic_container"
 ELASTIC_AGENT_ROLE = "badsectorlabs.ludus_elastic_agent"
+# Community roles by frack113. The agent role finds the server by searching the range for this exact role name.
+CALDERA_SERVER_ROLE = "frack113.ludus_caldera_server"
+CALDERA_AGENT_ROLE = "frack113.ludus_caldera_agent"
 
 # Default Ludus templates. The Rocky name is a guess at the Bad Sector Labs source's naming and has not
 # been checked on a server (`ludus templates list`); override any of them with `--template vm=name`.
@@ -43,15 +46,13 @@ VLAN = 10
 
 # Roles the Ludus range config can already express without Olympus code.
 SERVER_ONLY = {"elastomic_stack", "docker", "beats"}
-LUDUS_COVERS_LINUX = {"common", "elastic_agent"}
-LUDUS_COVERS_WINDOWS = {"lab_network", "sysmon", "elastic_agent_enroll"}
+LUDUS_COVERS_LINUX = {"common", "elastic_agent", "caldera"}  # the Caldera server role replaces ours
+LUDUS_COVERS_WINDOWS = {"lab_network", "sysmon", "elastic_agent_enroll", "caldera_agent"}  # last: community agent role
 # Roles and modules packaged into the two Olympus Ludus roles.
-LINUX_ROLES = ("victim_services", "atomic_red_team", "caldera")
+LINUX_ROLES = ("victim_services", "atomic_red_team")
 WINDOWS_MODULES_PACKAGED = ("windows_hardening", "windows_audit_policy", "atomic_red_team")
 SECRETS_BY_ROLE = {
     "victim_services": ["samba_decoy_password"],
-    "caldera": ["caldera_admin_password", "caldera_api_key_red", "caldera_api_key_blue",
-                "caldera_encryption_key", "caldera_crypt_salt"],
 }
 WINDOWS_NAME_LIMIT = 15  # NetBIOS; "<range_id>-" is added in front, so keep room for a 4-character id
 
@@ -109,6 +110,16 @@ def vm_entry(name: str, vm: dict, cfg: dict, secrets: dict, templates: dict, not
         else:
             notes.append(f"{name}: elastomic is disabled, so no Elastic Agent is deployed")
 
+    if "caldera" in (vm.get("roles") or []) and not windows:
+        _caldera_server(role_vars, roles, cfg, secrets, notes, name)
+    if windows and _wants_caldera_agent(cfg, name, notes):
+        roles.append({"name": CALDERA_AGENT_ROLE,
+                      "depends_on": [{"vm_name": "{{ range_id }}-" + _caldera_vm(cfg), "role": CALDERA_SERVER_ROLE}]})
+
+    if (not server and not windows and "caldera" not in (vm.get("roles") or [])
+            and cfg.get("vars", {}).get("caldera_agent") and _caldera_vm(cfg)):
+        notes.append(f"{name}: the Ludus Caldera agent role is Windows-only, so this Linux VM gets no Sandcat agent")
+
     if not server and not windows and "rocky" in name and entry["template"].startswith("debian"):
         notes.append(f"{name}: uses a Debian template because {ELASTIC_AGENT_ROLE} supports Windows, Debian and "
                      "Ubuntu only; pass --template to use a Rocky template once Elastic Agent enrolment for EL is added")
@@ -122,6 +133,36 @@ def vm_entry(name: str, vm: dict, cfg: dict, secrets: dict, templates: dict, not
     if role_vars:
         entry["role_vars"] = role_vars
     return entry
+
+
+def _caldera_vm(cfg: dict) -> str | None:
+    for n, v in cfg["vms"].items():
+        if v.get("enabled") and "caldera" in (v.get("roles") or []):
+            return n
+    return None
+
+
+def _wants_caldera_agent(cfg: dict, name: str, notes: list[str]) -> bool:
+    if not cfg.get("vars", {}).get("caldera_agent"):
+        return False
+    if not _caldera_vm(cfg):
+        notes.append(f"{name}: caldera_agent needs a VM with the caldera role (redops) enabled; skipped")
+        return False
+    return True
+
+
+def _caldera_server(role_vars: dict, roles: list, cfg: dict, secrets: dict, notes: list[str], name: str) -> None:
+    roles.append(CALDERA_SERVER_ROLE)
+    if cfg.get("versions", {}).get("caldera"):
+        role_vars["ludus_caldera_branch"] = str(cfg["versions"]["caldera"])
+    if secrets.get("caldera_admin_password"):
+        # Olympus uses one generated password for the admin, red and blue users.
+        for k in ("ludus_caldera_admin_pwd", "ludus_caldera_red_pwd", "ludus_caldera_blue_pwd"):
+            role_vars[k] = secrets["caldera_admin_password"]
+    if "ludus_caldera_admin_pwd" not in role_vars:
+        notes.append(f"{name}: no generated Caldera admin password; the role's default ('admin') applies")
+    notes.append(f"{name}: the Ludus Caldera role sets only the user passwords; the Olympus "
+                 "red/blue API keys and encryption key are not applied")
 
 
 def _packaged(name: str, vm: dict, notes: list[str]) -> list[str]:
@@ -214,8 +255,20 @@ def ludus_cli() -> str:
     return exe
 
 
-def deploy_commands(roles_dir: Path, config: Path, tags: str | None) -> list[list[str]]:
-    cmds = [["ludus", "ansible", "role", "add", "-d", str(roles_dir / r), "--force"]
+def galaxy_roles(rng: dict) -> list[str]:
+    """Roles the range uses that come from Ansible Galaxy (`namespace.name`), in first-use order."""
+    seen: list[str] = []
+    for e in rng["ludus"]:
+        for r in e.get("roles", []):
+            n = r["name"] if isinstance(r, dict) else r
+            if "." in n and n not in seen:
+                seen.append(n)
+    return seen
+
+
+def deploy_commands(roles_dir: Path, config: Path, tags: str | None, galaxy: list[str] = ()) -> list[list[str]]:
+    cmds = [["ludus", "ansible", "role", "add", g] for g in galaxy]
+    cmds += [["ludus", "ansible", "role", "add", "-d", str(roles_dir / r), "--force"]
             for r in ("olympus_linux", "olympus_windows")]
     cmds.append(["ludus", "range", "config", "set", "-f", str(config)])
     cmds.append(["ludus", "range", "deploy"] + (["-t", tags] if tags else []))
@@ -250,7 +303,7 @@ def cmd_ludus(args) -> int:
     for n in notes:
         print(f"note: {n}")
     if action == "deploy":
-        cmds = deploy_commands(roles_dir, config, args.tags)
+        cmds = deploy_commands(roles_dir, config, args.tags, galaxy_roles(rng))
         if args.dry_run:
             for c in cmds:
                 print("would run:", " ".join(c))

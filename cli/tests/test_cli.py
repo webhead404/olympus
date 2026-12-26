@@ -466,8 +466,34 @@ class LudusTests(unittest.TestCase):
         lin = by["{{ range_id }}-rocky9"]["role_vars"]
         self.assertEqual(lin["olympus_roles"], ["victim_services", "atomic_red_team"])
         self.assertEqual(lin["olympus_secrets"], {"samba_decoy_password": "pw-s"})
-        self.assertTrue(any("caldera_agent" in n for n in notes))
         self.assertFalse(any("lab_network" in n or "sysmon" in n for n in notes))
+
+    def test_caldera_server_and_agent_use_community_roles(self):
+        cfg = json.loads(json.dumps(self.CFG))
+        cfg["vms"]["redops"]["enabled"] = True
+        cfg["versions"]["caldera"] = "5.3.0"
+        cfg["vars"]["caldera_agent"] = True
+        rng, notes = ludus.build_range(cfg, {**self.SECRETS, "caldera_admin_password": "pw-c"})
+        by = {e["vm_name"]: e for e in rng["ludus"]}
+        red = by["{{ range_id }}-redops"]
+        self.assertIn(ludus.CALDERA_SERVER_ROLE, red["roles"])
+        self.assertEqual(red["role_vars"]["ludus_caldera_admin_pwd"], "pw-c")
+        self.assertEqual(red["role_vars"]["ludus_caldera_branch"], "5.3.0")
+        self.assertNotIn("olympus_linux", red["roles"])
+        win = by["{{ range_id }}-windows11"]["roles"]
+        agent = [r for r in win if isinstance(r, dict) and r["name"] == ludus.CALDERA_AGENT_ROLE]
+        self.assertEqual(agent[0]["depends_on"], [{"vm_name": "{{ range_id }}-redops", "role": ludus.CALDERA_SERVER_ROLE}])
+        self.assertIn(ludus.CALDERA_SERVER_ROLE, ludus.galaxy_roles(rng))
+        cmds = ludus.deploy_commands(Path("r"), Path("c.yml"), None, ludus.galaxy_roles(rng))
+        self.assertIn(["ludus", "ansible", "role", "add", ludus.CALDERA_AGENT_ROLE], cmds)
+
+    def test_caldera_agent_skipped_without_server_or_flag(self):
+        _, notes = self.build()
+        self.assertFalse(any("caldera" in n for n in notes))
+        cfg = json.loads(json.dumps(self.CFG))
+        cfg["vars"]["caldera_agent"] = True
+        rng, notes = ludus.build_range(cfg, self.SECRETS)
+        self.assertTrue(any("caldera_agent needs" in n for n in notes))
 
     def test_template_override_and_octet_collision(self):
         rng, _ = self.build(templates={"rocky9": "rocky-9-x64-server-template"})

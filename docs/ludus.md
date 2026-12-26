@@ -18,12 +18,19 @@ role has only been syntax-checked.
 | Elastic Agent on victims | `badsectorlabs.ludus_elastic_agent`, with `depends_on` the server. It also installs Sysmon on Windows. |
 | `lab_network`, `sysmon`, `elastic_agent_enroll` modules; `common`, `elastic_agent` roles | Not used. Ludus provides addressing (`10.<range>.<vlan>.<octet>`), DNS and the agent roles. |
 | `windows_hardening`, `windows_audit_policy`, `atomic_red_team` modules | Packaged into the `olympus_windows` role |
-| `victim_services`, `atomic_red_team`, `caldera` roles | Packaged into the `olympus_linux` role (`vendor/`) |
+| `victim_services`, `atomic_red_team` roles | Packaged into the `olympus_linux` role (`vendor/`) |
+| `redops` VM (`caldera` role) | Debian 12 template with `frack113.ludus_caldera_server`, `versions.caldera` as the branch and the generated Caldera password for the admin, red and blue users |
+| `caldera_agent` module (with `vars.caldera_agent: true`) | `frack113.ludus_caldera_agent` on Windows VMs, with `depends_on` the Caldera server. Linux victims get no agent. |
 | VM IPs | Last octet kept (10, 11, 12, ...) on VLAN 10 |
 | Memory and CPUs | `ram_gb` (rounded up) and `cpus` |
 
-Left out for now, with a note printed on export: `caldera_agent` (needs the redops address),
-`beats`, and anything else without a Ludus equivalent.
+Caldera needs `redops` enabled (it is off by default) and `vars.caldera_agent: true` for agents. The Ludus
+Caldera server role takes only user passwords, so the Olympus red/blue API keys and encryption key are not applied.
+The agent role finds the server itself by searching the range for the server role name.
+
+`deploy` also runs `ludus ansible role add` for each Galaxy role the range uses.
+
+Left out for now, with a note printed on export: `beats`, and anything else without a Ludus equivalent.
 
 ## Use
 
@@ -70,6 +77,6 @@ Windows, Debian and Ubuntu. A Rocky template name is a guess; check `ludus templ
    The vendored copies run on Ansible 2.14+ in a syntax check, but that is untested on a server.
 5. Windows: `olympus_windows` copies the `.ps1` modules and runs them with `win_shell`. Check
    `windows_hardening` with Ludus's own firewall rules and the `10.<range>.0.0/16` CIDR the role derives.
-6. Not built yet: Caldera server on its own VM with agents (the community roles `ludus_caldera_server`
-   and `ludus_caldera_agent` exist), the dataset runner against a Ludus range, and a Rocky 9 victim with an
+6. The two `frack113` Caldera roles are untested here: their Galaxy versions (0.5.x) and the Caldera 5.3.0 branch
+   default, and whether Olympus's attack runner works against a Ludus-built Caldera. Not built yet: the dataset runner against a Ludus range, and a Rocky 9 victim with an
    agent (needs EL support in the agent role, or Olympus's own `elastic_agent` role against the Ludus Elastic server).
