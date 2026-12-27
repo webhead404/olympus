@@ -21,6 +21,7 @@ role has only been syntax-checked.
 | `victim_services`, `atomic_red_team` roles | Packaged into the `olympus_linux` role (`vendor/`) |
 | `redops` VM (`caldera` role) | Debian 12 template with `frack113.ludus_caldera_server`, `versions.caldera` as the branch and the generated Caldera password for the admin, red and blue users |
 | `caldera_agent` module (with `vars.caldera_agent: true`) | `frack113.ludus_caldera_agent` on Windows VMs, with `depends_on` the Caldera server. Linux victims get no agent. |
+| Router | Debian 12 template (`router:` block); Ludus's default Debian 11 router fails on this server because its apt repos moved. Override with `--template router=<name>`. |
 | VM IPs | Last octet kept (10, 11, 12, ...) on VLAN 10 |
 | Memory and CPUs | `ram_gb` (rounded up) and `cpus` |
 

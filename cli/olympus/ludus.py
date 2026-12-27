@@ -42,6 +42,7 @@ TEMPLATES = {
     "linux": "debian-12-x64-server-template",
     "windows": "win11-22h2-x64-enterprise-template",
 }
+ROUTER_TEMPLATE = "debian-12-x64-server-template"  # Ludus's default router is Debian 11, whose apt repos have moved
 VLAN = 10
 
 # Roles the Ludus range config can already express without Olympus code.
@@ -225,7 +226,9 @@ def build_range(cfg: dict, secrets: dict, templates: dict | None = None) -> tupl
         octets[o] = e["vm_name"]
         if o in (1, 254) or not 2 <= o <= 253:
             raise OlympusError(f"{e['vm_name']}: last octet {o} is reserved or out of range for Ludus")
-    return {"ludus": entries}, notes
+    router = {"vm_name": "{{ range_id }}-router-debian12-x64", "hostname": "{{ range_id }}-router",
+              "template": templates.get("router", ROUTER_TEMPLATE)}
+    return {"ludus": entries, "router": router}, notes
 
 
 def render(rng: dict) -> str:
@@ -266,13 +269,25 @@ def galaxy_roles(rng: dict) -> list[str]:
     return seen
 
 
-def deploy_commands(roles_dir: Path, config: Path, tags: str | None, galaxy: list[str] = ()) -> list[list[str]]:
+def deploy_commands(roles_dir: Path, config: Path, tags: str | None, galaxy: list[str] = (),
+                    user: str | None = None) -> list[list[str]]:
     cmds = [["ludus", "ansible", "role", "add", g] for g in galaxy]
     cmds += [["ludus", "ansible", "role", "add", "-d", str(roles_dir / r), "--force"]
             for r in ("olympus_linux", "olympus_windows")]
     cmds.append(["ludus", "range", "config", "set", "-f", str(config)])
     cmds.append(["ludus", "range", "deploy"] + (["-t", tags] if tags else []))
+    if user:  # an admin acts on another user's range with the global --user flag
+        cmds = [c[:1] + ["--user", user] + c[1:] for c in cmds]
     return cmds
+
+
+def run_ludus(cmd: list[str]) -> None:
+    """Run a ludus command and fail on `[ERROR]` output: the client exits 0 when the server refuses."""
+    r = run(cmd, capture=True)
+    out = (r.stdout or "") + (r.stderr or "")
+    print(out, end="" if out.endswith("\n") else "\n")
+    if "[ERROR]" in out:
+        raise OlympusError(f"ludus reported an error for: {' '.join(cmd)}")
 
 
 def cmd_ludus(args) -> int:
@@ -303,12 +318,12 @@ def cmd_ludus(args) -> int:
     for n in notes:
         print(f"note: {n}")
     if action == "deploy":
-        cmds = deploy_commands(roles_dir, config, args.tags, galaxy_roles(rng))
+        cmds = deploy_commands(roles_dir, config, args.tags, galaxy_roles(rng), getattr(args, "user", None))
         if args.dry_run:
             for c in cmds:
                 print("would run:", " ".join(c))
             return 0
         ludus_cli()
         for c in cmds:
-            run(c)
+            run_ludus(c)
     return 0

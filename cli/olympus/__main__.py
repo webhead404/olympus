@@ -435,6 +435,7 @@ def build_parser() -> argparse.ArgumentParser:
     lu.add_argument("--template", action="append", metavar="VM=TEMPLATE",
                     help="Ludus template for a VM name or for elastic|linux|windows (repeatable)")
     lu.add_argument("--tags", help="deploy: only run these Ludus tags, e.g. user-defined-roles")
+    lu.add_argument("--user", help="deploy: Ludus user ID whose range to act on (admins only; own range by default)")
     lu.add_argument("--dry-run", action="store_true", help="deploy: print the ludus commands instead of running them")
     lu.set_defaults(func=cmd_ludus)
 

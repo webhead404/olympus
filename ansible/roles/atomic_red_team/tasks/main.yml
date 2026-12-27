@@ -1,7 +1,15 @@
 ---
+- name: Atomic | download prerequisites (minimal images can lack CA certificates, git and tar)
+  ansible.builtin.package:
+    name: [ca-certificates, git, tar]
+    state: present
+
 - name: Atomic | PowerShell runtime dependency (ICU)
   ansible.builtin.package:
-    name: "{{ 'libicu' if ansible_facts.os_family == 'RedHat' else 'libicu74' }}"
+    name: >-
+      {{ 'libicu' if ansible_facts.os_family == 'RedHat'
+         else art_icu_by_release.get(ansible_facts.distribution ~ ' ' ~ ansible_facts.distribution_version,
+              art_icu_by_release.get(ansible_facts.distribution ~ ' ' ~ ansible_facts.distribution_major_version, 'libicu74')) }}
     state: present
 
 - name: Atomic | installed PowerShell version

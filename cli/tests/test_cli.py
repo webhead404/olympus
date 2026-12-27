@@ -444,6 +444,7 @@ class LudusTests(unittest.TestCase):
         self.assertEqual({e["ip_last_octet"] for e in by.values()}, {10, 11, 12})
         self.assertTrue(all(e["vlan"] == 10 for e in by.values()))
         self.assertEqual(by["{{ range_id }}-elastomic"]["ram_gb"], 6)
+        self.assertEqual(rng["router"]["template"], ludus.ROUTER_TEMPLATE)
         self.assertTrue(by["{{ range_id }}-windows11"]["windows"] is not None)
         self.assertTrue(by["{{ range_id }}-rocky9"]["linux"])
 
@@ -510,6 +511,8 @@ class LudusTests(unittest.TestCase):
         cmds = ludus.deploy_commands(Path("r"), Path("c.yml"), "user-defined-roles")
         self.assertEqual(cmds[0][:5], ["ludus", "ansible", "role", "add", "-d"])
         self.assertEqual(cmds[-1], ["ludus", "range", "deploy", "-t", "user-defined-roles"])
+        as_user = ludus.deploy_commands(Path("r"), Path("c.yml"), None, ["a.b"], user="OLY")
+        self.assertTrue(all(c[:3] == ["ludus", "--user", "OLY"] for c in as_user))
 
     def test_package_vendors_roles_and_modules(self):
         with tempfile.TemporaryDirectory() as t:

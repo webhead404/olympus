@@ -9,3 +9,10 @@ art_invoke_repo: "{{ olympus.sources.invoke_atomicredteam_repo }}"
 art_invoke_ref: "{{ olympus.versions.invoke_atomicredteam }}"
 art_atomics_repo: "{{ olympus.sources.atomic_red_team_repo }}"
 art_atomics_ref: "{{ olympus.versions.atomics }}"
+# ICU runtime package PowerShell needs, by distribution release (RedHat family uses plain `libicu`).
+art_icu_by_release:
+  Debian 11: libicu67
+  Debian 12: libicu72
+  Debian 13: libicu76
+  Ubuntu 22.04: libicu70
+  Ubuntu 24.04: libicu74
