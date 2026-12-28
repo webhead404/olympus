@@ -41,7 +41,9 @@ Ludus (a Proxmox-based range platform) is a separate deployment target, not a hy
 
 * [Vagrant](https://developer.hashicorp.com/vagrant/install) and one hypervisor. Python 3.9+ for the
   `olympus` CLI. Packer is needed only to build boxes. Packer 1.10+ for Linux boxes, 1.16+ for
-  Windows 11 (the CD answer files).
+  Windows 11 (the CD answer files). Windows 11 also needs an ISO-creation tool for those files on Linux/macOS:
+  `xorriso` (apt/dnf), or `mkisofs`/`genisoimage`; Packer fails with "could not find a supported CD ISO
+  creation command" without one.
 * Run `./olympus prereqs` (`.\olympus.ps1 prereqs` on Windows). It lists what's missing and the
   install command.
 * Provider plugins: `vagrant plugin install vagrant-vmware-desktop` (plus the Vagrant VMware Utility),
