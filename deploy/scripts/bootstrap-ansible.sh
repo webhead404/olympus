@@ -41,7 +41,15 @@ if [ -f "${REQS}" ]; then
   have_sum="$(cat "${STAMP}" 2>/dev/null || true)"
   if [ "${want}" != "${have_sum}" ]; then
     echo "[olympus] installing Ansible collections from ${REQS}"
-    "${VENV}/bin/ansible-galaxy" collection install -r "${REQS}" -p /usr/share/ansible/collections >/dev/null
+    COLL=/usr/share/ansible/collections
+    if ! "${VENV}/bin/ansible-galaxy" collection install -r "${REQS}" -p "${COLL}" >/dev/null; then
+      # Galaxy is sometimes down (HTTP 503). The collections are plain git repos, so fall back to pinned tags.
+      echo "[olympus] Ansible Galaxy failed; installing the collections from GitHub" >&2
+      for spec in "ansible.posix,${OLYMPUS_ANSIBLE_POSIX_REF:-2.2.2}" "community.general,${OLYMPUS_COMMUNITY_GENERAL_REF:-9.5.9}"; do
+        "${VENV}/bin/ansible-galaxy" collection install \
+          "git+https://github.com/ansible-collections/${spec%%,*}.git,${spec##*,}" -p "${COLL}" --force >/dev/null
+      done
+    fi
     echo "${want}" > "${STAMP}"
   fi
 fi
