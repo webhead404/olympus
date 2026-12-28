@@ -443,17 +443,21 @@ class LudusTests(unittest.TestCase):
         self.assertEqual(list(by), ["{{ range_id }}-elastomic", "{{ range_id }}-windows11", "{{ range_id }}-rocky9"])
         self.assertEqual({e["ip_last_octet"] for e in by.values()}, {10, 11, 12})
         self.assertTrue(all(e["vlan"] == 10 for e in by.values()))
-        self.assertEqual(by["{{ range_id }}-elastomic"]["ram_gb"], 6)
+        self.assertEqual(by["{{ range_id }}-elastomic"]["ram_gb"], ludus.ELASTIC_MIN_RAM_GB)
         self.assertEqual(rng["router"]["template"], ludus.ROUTER_TEMPLATE)
         self.assertTrue(by["{{ range_id }}-windows11"]["windows"] is not None)
         self.assertTrue(by["{{ range_id }}-rocky9"]["linux"])
 
     def test_elastic_roles_and_agent_dependency(self):
-        rng, _ = self.build()
+        rng, notes = self.build()
         by = {e["vm_name"]: e for e in rng["ludus"]}
         server = by["{{ range_id }}-elastomic"]
         self.assertEqual(server["roles"], [ludus.ELASTIC_SERVER_ROLE])
         self.assertEqual(server["role_vars"]["ludus_elastic_password"], "pw-e")
+        self.assertEqual(server["role_vars"]["ludus_elastic_stack_version"], ludus.ELASTIC_VERSION)
+        rng2, notes2 = ludus.build_range(self.CFG, self.SECRETS, elastic_version="9.5.7")
+        self.assertEqual(rng2["ludus"][0]["role_vars"]["ludus_elastic_stack_version"], "9.5.7")
+        self.assertTrue(any("9.4.2" in n for n in notes))
         agent = by["{{ range_id }}-windows11"]["roles"][0]
         self.assertEqual(agent["name"], ludus.ELASTIC_AGENT_ROLE)
         self.assertEqual(agent["depends_on"], [{"vm_name": "{{ range_id }}-elastomic", "role": ludus.ELASTIC_SERVER_ROLE}])

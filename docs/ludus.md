@@ -5,10 +5,22 @@ from ISOs (it deliberately keeps them uncustomized), then configures VMs with An
 range config. So this path doesn't use Olympus's Packer boxes or Vagrant. `olympus ludus` turns the
 Olympus config into a Ludus range config and packages the Olympus-specific pieces as Ludus roles.
 
-**Status: written against the Ludus docs and tested offline only.** The exported range validates
-against Ludus's published JSON schema, and the `olympus_linux` role ran cleanly through Ansible
-against a real Rocky 9 guest. Nothing has been deployed to a Ludus server, and the `olympus_windows`
-role has only been syntax-checked.
+**Status: deployed once to a live Ludus 1.11.6 server** (a separate admin-created user, `caldera-adversary`
+scenario, Elastic 9.4.2): the Ansible run finished on all five VMs (router, `elastomic`, `redops`, `windows11`,
+`rocky9`) with no failed tasks, including `olympus_windows` and the `olympus_linux` role. Not yet checked, because the
+range network was not reachable from the machine running the deploy: that the Elastic Agents enrolled in Fleet, that
+Caldera answers, and that a scenario run works end to end.
+
+What the live run changed, so you do not rediscover it:
+
+- Ludus's default router (Debian 11) has dead apt repos, so the export sets a Debian 12 router.
+- The Elastic stack needs 8 GB and 4 CPUs on Ludus (export sets these minimums), and Elastic 9.5.7 made Kibana drop
+  connections while the role created Fleet agent policies. Ludus defaults to 9.4.2 (`--elastic-version` overrides).
+- Ansible Galaxy can be down. Roles then install from a clone with `ludus ansible role add -d <dir>`, named
+  `namespace.role` after the directory.
+- The `ludus` client exits 0 when the server refuses, so `olympus ludus deploy` stops on `[ERROR]` output itself.
+- Creating a second range means creating a second Ludus user (`ludus user add`, through the admin endpoint on
+  127.0.0.1:8081 over an SSH tunnel). `olympus ludus deploy --user <ID>` acts on that user's range.
 
 ## What maps to what
 

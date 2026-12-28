@@ -426,7 +426,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("name", nargs="?")
     s.set_defaults(func=cmd_scenario)
 
-    lu = sub.add_parser("ludus", help="deploy the range to a Ludus server (untested against a live server)")
+    lu = sub.add_parser("ludus", help="deploy the range to a Ludus server (tested once on a live server)")
     lu.add_argument("action", choices=["export", "package", "deploy"],
                     help="export: write the Ludus range config; package: build the olympus_linux and "
                          "olympus_windows roles; deploy: both, then add the roles and deploy with the ludus CLI")
@@ -435,6 +435,7 @@ def build_parser() -> argparse.ArgumentParser:
     lu.add_argument("--template", action="append", metavar="VM=TEMPLATE",
                     help="Ludus template for a VM name or for elastic|linux|windows (repeatable)")
     lu.add_argument("--tags", help="deploy: only run these Ludus tags, e.g. user-defined-roles")
+    lu.add_argument("--elastic-version", help="Elastic stack and agent version on Ludus (default: the Ludus role's 9.4.2)")
     lu.add_argument("--user", help="deploy: Ludus user ID whose range to act on (admins only; own range by default)")
     lu.add_argument("--dry-run", action="store_true", help="deploy: print the ludus commands instead of running them")
     lu.set_defaults(func=cmd_ludus)

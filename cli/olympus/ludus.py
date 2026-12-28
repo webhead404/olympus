@@ -13,7 +13,7 @@ and agents use `badsectorlabs.ludus_elastic_agent` (which also installs Sysmon o
 addressing, DNS and the lab network come from the range (10.<range>.<vlan>.<octet>), so the Olympus
 `lab_network` module, the baked images and the Vagrant plumbing have no part here.
 
-Nothing in this module has been run against a live Ludus server.
+Deployed once to a live Ludus 1.11.6 server (see docs/ludus.md for what that did and did not show).
 """
 from __future__ import annotations
 
@@ -44,6 +44,13 @@ TEMPLATES = {
 }
 ROUTER_TEMPLATE = "debian-12-x64-server-template"  # Ludus's default router is Debian 11, whose apt repos have moved
 VLAN = 10
+# Elasticsearch, Kibana and Fleet Server share one VM as containers. On Ludus (a shared Proxmox host) 6 GB was not
+# enough: the VM stalled and the upstream script's Fleet step, which has no readiness wait, failed.
+# The Ludus Elastic roles are tested at 9.4.2. Olympus's own lab runs 9.5.x, but on Ludus Kibana 9.5.7 dropped
+# connections while the role created Fleet agent policies, so Ludus defaults to the role's version.
+ELASTIC_VERSION = "9.4.2"
+ELASTIC_MIN_RAM_GB = 8
+ELASTIC_MIN_CPUS = 4
 
 # Roles the Ludus range config can already express without Olympus code.
 SERVER_ONLY = {"elastomic_stack", "docker", "beats"}
@@ -65,7 +72,8 @@ def last_octet(ip: str) -> int:
         raise OlympusError(f"cannot take a last octet from IP {ip!r}") from e
 
 
-def vm_entry(name: str, vm: dict, cfg: dict, secrets: dict, templates: dict, notes: list[str]) -> dict:
+def vm_entry(name: str, vm: dict, cfg: dict, secrets: dict, templates: dict, notes: list[str],
+             elastic_version: str = ELASTIC_VERSION) -> dict:
     """One `ludus:` list item for an Olympus VM."""
     windows = vm["os"] == "windows"
     server = name == "elastomic"
@@ -82,6 +90,9 @@ def vm_entry(name: str, vm: dict, cfg: dict, secrets: dict, templates: dict, not
         "ram_gb": max(1, math.ceil(int(vm.get("memory", 2048)) / 1024)),
         "cpus": int(vm.get("cpus", 2)),
     }
+    if server:
+        entry["ram_gb"] = max(entry["ram_gb"], ELASTIC_MIN_RAM_GB)
+        entry["cpus"] = max(entry["cpus"], ELASTIC_MIN_CPUS)
     if windows:
         entry["windows"] = {"sysprep": False}
     else:
@@ -90,11 +101,9 @@ def vm_entry(name: str, vm: dict, cfg: dict, secrets: dict, templates: dict, not
 
     roles: list = []
     role_vars: dict = {}
-    versions = cfg.get("versions", {})
     if server:
         roles.append(ELASTIC_SERVER_ROLE)
-        if versions.get("elastic"):
-            role_vars["ludus_elastic_stack_version"] = str(versions["elastic"])
+        role_vars["ludus_elastic_stack_version"] = elastic_version
         if secrets.get("elastic_password"):
             role_vars["ludus_elastic_password"] = secrets["elastic_password"]
         else:
@@ -104,8 +113,7 @@ def vm_entry(name: str, vm: dict, cfg: dict, secrets: dict, templates: dict, not
         if "elastomic" in cfg["vms"] and cfg["vms"]["elastomic"].get("enabled"):
             roles.append({"name": ELASTIC_AGENT_ROLE,
                           "depends_on": [{"vm_name": server_name, "role": ELASTIC_SERVER_ROLE}]})
-            if versions.get("elastic"):
-                role_vars["ludus_elastic_agent_version"] = str(versions["elastic"])
+            role_vars["ludus_elastic_agent_version"] = elastic_version
             if windows:
                 role_vars["ludus_elastic_install_sysmon"] = True
         else:
@@ -204,10 +212,14 @@ def _olympus_vars(items: list[str], windows: bool, cfg: dict, secrets: dict) -> 
             "olympus_secrets": {k: secrets[k] for k in needed if k in secrets}}
 
 
-def build_range(cfg: dict, secrets: dict, templates: dict | None = None) -> tuple[dict, list[str]]:
+def build_range(cfg: dict, secrets: dict, templates: dict | None = None,
+                elastic_version: str = ELASTIC_VERSION) -> tuple[dict, list[str]]:
     """Ludus range config for the enabled VMs of a resolved Olympus config, and what was left out."""
     templates = templates or {}
     notes: list[str] = []
+    if elastic_version != str(cfg.get("versions", {}).get("elastic", elastic_version)):
+        notes.append(f"Elastic {elastic_version} is used on Ludus (the lab config says {cfg['versions']['elastic']}); "
+                     "change it with --elastic-version")
     vms = {n: v for n, v in cfg["vms"].items() if v.get("enabled")}
     if "elastomic" not in vms:
         notes.append("elastomic is disabled: no detection stack is deployed")
@@ -215,10 +227,10 @@ def build_range(cfg: dict, secrets: dict, templates: dict | None = None) -> tupl
     entries = []
     for name in ("elastomic", "redops"):
         if name in vms:
-            entries.append(vm_entry(name, vms[name], cfg, secrets, templates, notes))
+            entries.append(vm_entry(name, vms[name], cfg, secrets, templates, notes, elastic_version))
     for name, vm in vms.items():
         if name not in ("elastomic", "redops"):
-            entries.append(vm_entry(name, vm, cfg, secrets, templates, notes))
+            entries.append(vm_entry(name, vm, cfg, secrets, templates, notes, elastic_version))
     for e in entries:
         o = e["ip_last_octet"]
         if o in octets:
@@ -307,7 +319,7 @@ def cmd_ludus(args) -> int:
     config = out / "range.yml"
     roles_dir = out / "roles"
 
-    rng, notes = build_range(cfg, secrets, templates)
+    rng, notes = build_range(cfg, secrets, templates, args.elastic_version or ELASTIC_VERSION)
     if action in ("export", "deploy"):
         out.mkdir(parents=True, exist_ok=True)
         config.write_text(render(rng), encoding="utf-8", newline="\n")
