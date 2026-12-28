@@ -109,7 +109,7 @@ source "qemu" "rocky9" {
   net_device        = "virtio-net"
   headless          = var.headless
   http_content      = local.http_content
-  boot_wait         = local.arm ? "20s" : "10s" # under KVM the menu appears later than 5s; keys sent earlier are lost
+  boot_wait         = local.arm ? "20s" : "25s" # keys sent before the menu draws are lost; the isolinux menu waits 60s, so late is safe
   boot_command      = local.arm ? local.boot_command : local.boot_command_bios
   ssh_username      = local.ssh.username
   ssh_password      = local.ssh.password
