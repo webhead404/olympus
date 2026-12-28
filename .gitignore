@@ -37,3 +37,5 @@ packer/_output/*
 !packer/_output/.gitkeep
 __pycache__/
 *.pyc
+# the vagrant-vmware-desktop provider keeps its machine state (disks, private keys) here
+.vagrant-vmware/
