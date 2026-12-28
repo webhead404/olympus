@@ -25,8 +25,9 @@ locals {
       image_index = var.image_index
     })
   }
-  # Windows' EFI loader asks for a key press to boot from DVD.
-  boot_command  = ["<spacebar><wait1s><spacebar><wait1s><spacebar>"]
+  # Windows' EFI loader asks for a key press to boot from DVD, and the prompt appears some seconds in (later
+  # on a slower host or without acceleration), so keep pressing space for ~40 s rather than three times.
+  boot_command  = [join("", [for i in range(20) : "<spacebar><wait2s>"])]
   winrm_timeout = "50m"
 }
 
