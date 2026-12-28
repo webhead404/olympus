@@ -36,9 +36,10 @@ locals {
     "<down><down><end> inst.text inst.ks=http://{{ .HTTPIP }}:{{ .HTTPPort }}/ks.cfg",
     "<leftCtrlOn>x<leftCtrlOff>"
   ]
-  # BIOS (isolinux), used for x86_64 QEMU: Tab edits the entry's kernel command line.
+  # BIOS (isolinux), used for x86_64 QEMU: the default entry is "Test this media & install" (rd.live.check, a slow
+  # media check), so move up to "Install" first; Tab then edits that entry's kernel command line.
   boot_command_bios = [
-    "<tab> inst.text inst.ks=http://{{ .HTTPIP }}:{{ .HTTPPort }}/ks.cfg<enter>"
+    "<up><wait><tab> inst.text inst.ks=http://{{ .HTTPIP }}:{{ .HTTPPort }}/ks.cfg<enter>"
   ]
   sudo = "echo vagrant | {{ .Vars }} sudo -S -E bash '{{ .Path }}'"
 }
