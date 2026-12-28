@@ -60,7 +60,7 @@ source "vmware-iso" "rocky9" {
   vmx_data             = local.arm ? { "usb_xhci.present" = "TRUE" } : {}
   headless             = var.headless
   http_content         = local.http_content
-  boot_wait            = "5s"
+  boot_wait            = "15s" # keys typed before the GRUB menu draws are lost; the menu waits 60s
   boot_command         = local.boot_command
   ssh_username         = local.ssh.username
   ssh_password         = local.ssh.password
@@ -82,7 +82,7 @@ source "virtualbox-iso" "rocky9" {
   guest_additions_path = "/home/vagrant/VBoxGuestAdditions.iso"
   headless             = var.headless
   http_content         = local.http_content
-  boot_wait            = "5s"
+  boot_wait            = "15s" # keys typed before the GRUB menu draws are lost; the menu waits 60s
   boot_command         = local.boot_command
   ssh_username         = local.ssh.username
   ssh_password         = local.ssh.password
