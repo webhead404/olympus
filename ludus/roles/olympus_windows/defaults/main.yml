@@ -3,7 +3,10 @@
 # windows/modules, copied in by `olympus ludus package`.
 olympus_modules: []
 olympus_env: {}
+# Set when the caldera_agent module is used: 'vlan.octet' of the Caldera server and its port.
+olympus_caldera_target: ''
+olympus_caldera_port: 8888
 olympus_windows_dir: 'C:\ProgramData\Olympus\modules'
 # Ludus puts every VM of a range on 10.<range>.0.0/16; the lab firewall rule needs a CIDR.
 olympus_lab_cidr: >-
-  {{ ((ansible_ip_addresses | default([])) | select('match', '^10\\.') | list | first | default('10.0.0.0')).split('.')[0:2] | join('.') ~ '.0.0/16' }}
+  {{ ((ansible_ip_addresses | default([])) | select('match', '^10[.]') | list | first | default('10.0.0.0')).split('.')[0:2] | join('.') ~ '.0.0/16' }}

@@ -15,7 +15,10 @@
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{{ olympus_windows_dir }}\\{{ item }}.ps1"
   args:
     executable: cmd
-  environment: "{{ {'OLYMPUS_VM': inventory_hostname, 'OLYMPUS_LAB_CIDR': olympus_lab_cidr} | combine(olympus_env) }}"
+  environment: >-
+    {{ {'OLYMPUS_VM': inventory_hostname, 'OLYMPUS_LAB_CIDR': olympus_lab_cidr}
+       | combine(olympus_env)
+       | combine({'OLYMPUS_CALDERA_URL': 'http://' ~ olympus_lab_cidr.split('.')[0:2] | join('.') ~ '.' ~ olympus_caldera_target ~ ':' ~ olympus_caldera_port} if olympus_caldera_target else {}) }}
   loop: "{{ olympus_modules }}"
   register: olympus_module_run
   changed_when: "'[olympus:' in olympus_module_run.stdout"

@@ -18,8 +18,8 @@ $task = 'OlympusSandcat'
 if (-not (Test-Path $exe)) {
   Write-Step "Downloading Sandcat from $server"
   $headers = @{ file = 'sandcat.go'; platform = 'windows' }
-  for ($i = 0; $i -lt 60 -and -not (Test-Path $exe); $i++) {
-    try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$server/file/download" -Headers $headers -OutFile $exe }
+  for ($i = 0; $i -lt 30 -and -not (Test-Path $exe); $i++) {
+    try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$server/file/download" -Headers $headers -OutFile $exe -TimeoutSec 20 }
     catch { Start-Sleep -Seconds 10 }
   }
   if (-not (Test-Path $exe)) { throw "Caldera at $server never served Sandcat" }

@@ -486,11 +486,12 @@ class LudusTests(unittest.TestCase):
         self.assertEqual(red["role_vars"]["ludus_caldera_branch"], "5.3.0")
         self.assertNotIn("olympus_linux", red["roles"])
         win = by["{{ range_id }}-windows11"]["roles"]
-        agent = [r for r in win if isinstance(r, dict) and r["name"] == ludus.CALDERA_AGENT_ROLE]
-        self.assertEqual(agent[0]["depends_on"], [{"vm_name": "{{ range_id }}-redops", "role": ludus.CALDERA_SERVER_ROLE}])
         self.assertIn(ludus.CALDERA_SERVER_ROLE, ludus.galaxy_roles(rng))
-        cmds = ludus.deploy_commands(Path("r"), Path("c.yml"), None, ludus.galaxy_roles(rng))
-        self.assertIn(["ludus", "ansible", "role", "add", ludus.CALDERA_AGENT_ROLE], cmds)
+        self.assertNotIn("frack113.ludus_caldera_agent", ludus.galaxy_roles(rng))
+        rv = by["{{ range_id }}-windows11"]["role_vars"]
+        self.assertIn("caldera_agent", rv["olympus_modules"])
+        self.assertEqual(rv["olympus_caldera_target"], "10.20")
+        self.assertEqual(rv["olympus_caldera_port"], 8888)
 
     def test_caldera_agent_skipped_without_server_or_flag(self):
         _, notes = self.build()

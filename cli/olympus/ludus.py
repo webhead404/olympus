@@ -31,9 +31,10 @@ OUT_DIR = STATE / "ludus"
 SCHEMA = "# yaml-language-server: $schema=https://docs.ludus.cloud/schemas/range-config.json"
 ELASTIC_SERVER_ROLE = "badsectorlabs.ludus_elastic_container"
 ELASTIC_AGENT_ROLE = "badsectorlabs.ludus_elastic_agent"
-# Community roles by frack113. The agent role finds the server by searching the range for this exact role name.
+# Community role by frack113. The community agent role starts Sandcat only from an HKLM Run key (at logon), which
+# never fires on a Ludus VM nobody logs on to, so Windows agents use the packaged caldera_agent module instead.
 CALDERA_SERVER_ROLE = "frack113.ludus_caldera_server"
-CALDERA_AGENT_ROLE = "frack113.ludus_caldera_agent"
+CALDERA_PORT = 8888
 
 # Default Ludus templates. The Rocky name is a guess at the Bad Sector Labs source's naming and has not
 # been checked on a server (`ludus templates list`); override any of them with `--template vm=name`.
@@ -55,10 +56,10 @@ ELASTIC_MIN_CPUS = 4
 # Roles the Ludus range config can already express without Olympus code.
 SERVER_ONLY = {"elastomic_stack", "docker", "beats"}
 LUDUS_COVERS_LINUX = {"common", "elastic_agent", "caldera"}  # the Caldera server role replaces ours
-LUDUS_COVERS_WINDOWS = {"lab_network", "sysmon", "elastic_agent_enroll", "caldera_agent"}  # last: community agent role
+LUDUS_COVERS_WINDOWS = {"lab_network", "sysmon", "elastic_agent_enroll"}
 # Roles and modules packaged into the two Olympus Ludus roles.
 LINUX_ROLES = ("victim_services", "atomic_red_team")
-WINDOWS_MODULES_PACKAGED = ("windows_hardening", "windows_audit_policy", "atomic_red_team")
+WINDOWS_MODULES_PACKAGED = ("windows_hardening", "windows_audit_policy", "atomic_red_team", "caldera_agent")
 SECRETS_BY_ROLE = {
     "victim_services": ["samba_decoy_password"],
 }
@@ -121,9 +122,7 @@ def vm_entry(name: str, vm: dict, cfg: dict, secrets: dict, templates: dict, not
 
     if "caldera" in (vm.get("roles") or []) and not windows:
         _caldera_server(role_vars, roles, cfg, secrets, notes, name)
-    if windows and _wants_caldera_agent(cfg, name, notes):
-        roles.append({"name": CALDERA_AGENT_ROLE,
-                      "depends_on": [{"vm_name": "{{ range_id }}-" + _caldera_vm(cfg), "role": CALDERA_SERVER_ROLE}]})
+    caldera_agent = windows and _wants_caldera_agent(cfg, name, notes)
 
     if (not server and not windows and "caldera" not in (vm.get("roles") or [])
             and cfg.get("vars", {}).get("caldera_agent") and _caldera_vm(cfg)):
@@ -133,10 +132,14 @@ def vm_entry(name: str, vm: dict, cfg: dict, secrets: dict, templates: dict, not
         notes.append(f"{name}: uses a Debian template because {ELASTIC_AGENT_ROLE} supports Windows, Debian and "
                      "Ubuntu only; pass --template to use a Rocky template once Elastic Agent enrolment for EL is added")
     if not server:
-        packaged = _packaged(name, vm, notes)
+        packaged = _packaged(name, vm, notes, caldera_agent)
         if packaged:
             roles.append("olympus_windows" if windows else "olympus_linux")
             role_vars.update(_olympus_vars(packaged, windows, cfg, secrets))
+            if windows and "caldera_agent" in packaged:
+                # vlan.octet of the Caldera server; the role adds the range prefix (10.<range>) from the VM's own IP
+                role_vars["olympus_caldera_target"] = f"{VLAN}.{last_octet(cfg['vms'][_caldera_vm(cfg)]['ip'])}"
+                role_vars["olympus_caldera_port"] = CALDERA_PORT
     if roles:
         entry["roles"] = roles
     if role_vars:
@@ -174,7 +177,7 @@ def _caldera_server(role_vars: dict, roles: list, cfg: dict, secrets: dict, note
                  "red/blue API keys and encryption key are not applied")
 
 
-def _packaged(name: str, vm: dict, notes: list[str]) -> list[str]:
+def _packaged(name: str, vm: dict, notes: list[str], caldera_agent: bool = False) -> list[str]:
     """The Olympus roles or modules of a VM that the packaged Ludus role will run."""
     windows = vm["os"] == "windows"
     wanted = list(vm.get("modules" if windows else "roles") or [])
@@ -182,7 +185,10 @@ def _packaged(name: str, vm: dict, notes: list[str]) -> list[str]:
     covered = LUDUS_COVERS_WINDOWS if windows else LUDUS_COVERS_LINUX
     out = []
     for item in wanted:
-        if item in keep:
+        if item == "caldera_agent" and windows:
+            if caldera_agent:
+                out.append(item)
+        elif item in keep:
             out.append(item)
         elif item in covered:
             continue
