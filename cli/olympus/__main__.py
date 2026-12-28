@@ -10,7 +10,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import attack, dataset, defend, forge, ludus, truth
+from . import attack, dataset, defend, forge, ludus, prereqs, truth
 from .core import (ANSIBLE, PACKER, REPO, OlympusError, enabled_vms, host_arch, host_os,
                    info, list_scenarios, load_resolved, load_secrets, render_inventory, resolve, run,
                    vagrant, which)
@@ -40,53 +40,22 @@ PLUGINS = {
 def cmd_prereqs(args) -> int:
     os_name, arch = host_os(), host_arch()
     print(f"Host: {os_name}/{arch}")
-    ok = True
-
-    def check(label: str, present: bool, fix: str) -> None:
-        nonlocal ok
-        ok &= present
-        print(f"  [{'x' if present else ' '}] {label}" + ("" if present else f"\n        -> {fix}"))
-
-    install = {
-        "windows": {"vagrant": "winget install Hashicorp.Vagrant",
-                    "vmware": "winget install VMware.WorkstationPro  (free for personal use)",
-                    "virtualbox": "winget install Oracle.VirtualBox",
-                    "utility": "https://developer.hashicorp.com/vagrant/install/vmware"},
-        "macos": {"vagrant": "brew install --cask hashicorp/tap/hashicorp-vagrant",
-                  "vmware": "brew install --cask vmware-fusion  (free for personal use)",
-                  "virtualbox": "brew install --cask virtualbox",
-                  "utility": "brew install --cask vagrant-vmware-utility"},
-        "linux": {"vagrant": "https://developer.hashicorp.com/vagrant/install#linux (HashiCorp apt/dnf repo)",
-                  "vmware": "https://www.vmware.com/products/desktop-hypervisor (Workstation Pro, free)",
-                  "virtualbox": "sudo apt install virtualbox  (or your distro's package)",
-                  "utility": "https://developer.hashicorp.com/vagrant/install/vmware"},
-    }[os_name]
-
-    print("Deploy (all you need to run the range):")
-    check("vagrant", bool(which("vagrant")), install["vagrant"])
-    plugins = ""
-    if which("vagrant"):
-        plugins = run(["vagrant", "plugin", "list"], capture=True, check=False).stdout or ""
-    vmware = bool(which("vmrun")) or Path("C:/Program Files (x86)/VMware/VMware Workstation/vmrun.exe").exists() \
-        or Path("/Applications/VMware Fusion.app").exists()
-    vbox = bool(which("VBoxManage")) or Path("C:/Program Files/Oracle/VirtualBox/VBoxManage.exe").exists()
-    check("VMware Workstation/Fusion (recommended provider)", vmware, install["vmware"])
-    check("vagrant-vmware-desktop plugin", "vagrant-vmware-desktop" in plugins,
-          "vagrant plugin install vagrant-vmware-desktop  + Vagrant VMware Utility: " + install["utility"])
-    if not (os_name == "macos" and arch == "arm64"):
-        print("  ( ) VirtualBox — optional x86 fallback: " + ("installed" if vbox else install["virtualbox"]))
-    if os_name == "linux":
-        print("  ( ) libvirt — optional: vagrant plugin install vagrant-libvirt "
-              + ("(installed)" if "vagrant-libvirt" in plugins else ""))
-    if os_name == "macos" and arch == "arm64":
-        print("  ( ) Parallels — optional paid: vagrant plugin install vagrant-parallels "
-              + ("(installed)" if "vagrant-parallels" in plugins else ""))
-        print("  ( ) QEMU — optional FOSS: brew install qemu && vagrant plugin install vagrant-qemu "
-              + ("(installed)" if "vagrant-qemu" in plugins else ""))
-
-    print("Build (only if you build boxes yourself):")
-    print(f"  [{'x' if which('packer') else ' '}] packer >= 1.10  (https://developer.hashicorp.com/packer/install)")
-    print("No Ansible, WSL or Docker is needed on the host to build or deploy: Ansible runs inside the guests.")
+    boxes = args.box or sorted(BOXES)
+    probe = prereqs.Probe()
+    pm = prereqs.pkg_manager(os_name, probe)
+    reports = prereqs.run_checks(os_name, arch, args.provider, boxes, args.deploy_only, probe)
+    text, ok = prereqs.render(reports)
+    print(text)
+    if not args.provider:
+        print("Providers on this host (pick one with --provider to check it in full):")
+        for name in ("vmware", "virtualbox", "qemu"):
+            rep = prereqs.provider(name, os_name, arch, probe, pm, boxes)
+            ready = all(c.ok for c in rep.checks if c.required)
+            print(f"  [{'x' if ready else ' '}] {name}")
+    line = prereqs.install_line(reports, pm)
+    if line:
+        print("Install the missing packages in one go:\n  " + line)
+    print("Ansible is not needed on the host: the Linux guests install and run their own.")
     return 0 if ok else 1
 
 
@@ -391,7 +360,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="olympus", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("prereqs", help="check (and explain how to install) host prerequisites").set_defaults(func=cmd_prereqs)
+    pr = sub.add_parser("prereqs", help="check (and explain how to fix) what this host needs for a provider and boxes")
+    pr.add_argument("--provider", choices=["vmware", "virtualbox", "qemu", "ludus"],
+                    help="check this provider in full (default: general checks and which providers are ready)")
+    pr.add_argument("--box", action="append", choices=sorted(BOXES),
+                    help="box you will build (repeatable; default: all). Windows 11 adds ISO, packer 1.16 and ISO-tool checks")
+    pr.add_argument("--deploy-only", action="store_true", help="skip the box-building checks (Packer, ISO)")
+    pr.set_defaults(func=cmd_prereqs)
 
     b = sub.add_parser("build", help="build a box with Packer and add it to Vagrant")
     b.add_argument("box", choices=sorted(BOXES))

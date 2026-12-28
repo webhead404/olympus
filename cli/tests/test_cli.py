@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from olympus import attack, core, dataset, defend, forge, ludus, truth  # noqa: E402
+from olympus import attack, core, dataset, defend, forge, ludus, prereqs, truth  # noqa: E402
 from olympus.__main__ import build_parser  # noqa: E402
 
 CFG = {
@@ -663,6 +663,76 @@ rules:
         self.assertEqual(attack.offset(90), "+1m30s")
         with self.assertRaises(core.OlympusError):
             attack.parse_span("soon")
+
+
+class FakeProbe(prereqs.Probe):
+    def __init__(self, tools=(), paths=(), outputs=None, py=(3, 12, 0), free=500.0, kvm=True):
+        self.python = py
+        self.tools, self.paths, self.outputs, self.free, self.kvm = set(tools), set(paths), outputs or {}, free, kvm
+
+    def which(self, name):
+        return "/usr/bin/" + name if name in self.tools else None
+
+    def exists(self, path):
+        return path in self.paths or path.endswith(prereqs.WINDOWS_ISO) and "iso" in self.paths
+
+    def output(self, cmd):
+        return self.outputs.get(" ".join(cmd), "")
+
+    def free_gb(self):
+        return self.free
+
+    def can_open(self, path):
+        return self.kvm
+
+
+class PrereqTests(unittest.TestCase):
+    def failed(self, reports):
+        return [c.label for r in reports for c in r.checks if not c.ok and c.required]
+
+    def test_linux_qemu_windows11_lists_everything_missing(self):
+        p = FakeProbe(tools={"apt-get"}, kvm=False)
+        reports = prereqs.run_checks("linux", "amd64", "qemu", ["windows11"], False, p)
+        missing = " | ".join(self.failed(reports))
+        for word in ("vagrant", "packer", "qemu-system", "kvm", "virsh", "libvirt group", "ISO-creation", "OVMF",
+                     "swtpm", "Windows 11 Enterprise"):
+            self.assertIn(word, missing)
+        line = prereqs.install_line(reports, "apt")
+        self.assertTrue(line.startswith("sudo apt install "))
+        for pkg in ("xorriso", "ovmf", "swtpm", "qemu-system-x86", "libvirt-dev", "rsync"):
+            self.assertIn(pkg, line)
+
+    def test_ready_linux_virtualbox_host_passes(self):
+        p = FakeProbe(tools={"apt-get", "git", "vagrant", "rsync", "packer", "VBoxManage", "xorriso"},
+                      paths={"iso"}, outputs={"packer version": "Packer v1.16.1"})
+        reports = prereqs.run_checks("linux", "amd64", "virtualbox", ["windows11"], False, p)
+        self.assertEqual(self.failed(reports), [])
+        self.assertEqual(prereqs.install_line(reports, "apt"), "")
+        self.assertTrue(prereqs.render(reports)[1])
+
+    def test_windows11_needs_packer_1_16_but_rocky_only_1_10(self):
+        p = FakeProbe(tools={"git", "vagrant", "rsync", "packer", "VBoxManage"},
+                      outputs={"packer version": "Packer v1.12.0"})
+        self.assertTrue(any("packer" in c for c in
+                            self.failed(prereqs.run_checks("linux", "amd64", "virtualbox", ["windows11"], False, p))))
+        self.assertFalse(any("packer" in c for c in
+                             self.failed(prereqs.run_checks("linux", "amd64", "virtualbox", ["rocky9"], False, p))))
+
+    def test_deploy_only_skips_build_checks_and_old_python_warns(self):
+        p = FakeProbe(tools={"git", "vagrant", "rsync", "VBoxManage"}, py=(3, 9, 5))
+        reports = prereqs.run_checks("linux", "amd64", "virtualbox", ["windows11"], True, p)
+        self.assertEqual(len(reports), 2)
+        self.assertEqual(self.failed(reports), [])
+        self.assertTrue(any("recommended" in c.label for r in reports for c in r.checks))
+
+    def test_dnf_hosts_get_dnf_packages(self):
+        p = FakeProbe(tools={"dnf"})
+        reports = prereqs.run_checks("linux", "amd64", "qemu", ["windows11"], False, p)
+        self.assertTrue(prereqs.install_line(reports, "dnf").startswith("sudo dnf install "))
+
+    def test_parser_accepts_prereq_options(self):
+        a = build_parser().parse_args(["prereqs", "--provider", "qemu", "--box", "windows11", "--deploy-only"])
+        self.assertEqual((a.provider, a.box, a.deploy_only), ("qemu", ["windows11"], True))
 
 
 class ParserTests(unittest.TestCase):

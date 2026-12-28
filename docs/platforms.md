@@ -44,8 +44,11 @@ Ludus (a Proxmox-based range platform) is a separate deployment target, not a hy
   Windows 11 (the CD answer files). Windows 11 also needs an ISO-creation tool for those files on Linux/macOS:
   `xorriso` (apt/dnf), or `mkisofs`/`genisoimage`; Packer fails with "could not find a supported CD ISO
   creation command" without one.
-* Run `./olympus prereqs` (`.\olympus.ps1 prereqs` on Windows). It lists what's missing and the
-  install command.
+* Run `./olympus prereqs --provider <vmware|virtualbox|qemu|ludus> --box <rocky9|elastomic|windows11>` first
+  (`.\olympus.ps1 prereqs ...` on Windows; `--deploy-only` skips the Packer checks). It checks Python, git, Vagrant,
+  rsync, the provider and its plugin, and for builds Packer's version, the ISO tool, the Windows 11 ISO and free
+  disk, then prints one install command for the missing distro packages. Without `--provider` it lists which
+  providers are ready. Ansible is not needed on the host.
 * Provider plugins: `vagrant plugin install vagrant-vmware-desktop` (plus the Vagrant VMware Utility),
   `vagrant-libvirt`, `vagrant-parallels` or `vagrant-qemu`. VirtualBox needs no plugin.
 

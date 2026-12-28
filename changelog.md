@@ -8,6 +8,7 @@
   `elastomic` Ubuntu VM, with idempotent Fleet reconciliation and verified TLS everywhere.
 - New: `olympus ludus export|package|deploy` deploys the range to a Ludus server: a range config using the
   `badsectorlabs` Elastic roles plus `olympus_linux` and `olympus_windows` roles. Deployed once to a live Ludus 1.11.6 server with no failed tasks; see `docs/ludus.md`.
+- New: `olympus prereqs --provider <p> --box <b>` checks Python, git, Vagrant, rsync, the provider and plugin, Packer version, the ISO tool, the Windows 11 ISO and free disk, and prints one install command.
 - New: provider abstraction, VMware-first (Workstation/Fusion), with VirtualBox, libvirt, QEMU and
   Parallels as alternatives. Boxes are selected by architecture, so Apple Silicon runs native arm64
   guests.
