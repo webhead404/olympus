@@ -18,7 +18,9 @@ require_relative 'providers/registry'
 Dir[File.join(__dir__, 'providers', '*.rb')].sort.each { |f| require f unless f.end_with?('registry.rb') }
 
 module Olympus
-  RSYNC_EXCLUDES = %w[.git/ legacy/ datasets/out/ packer/_output/ packer/_iso/ deploy/.vagrant/].freeze
+  # Build leftovers (gigabytes) and deploy/.state (every lab secret) must not reach the guests.
+  RSYNC_EXCLUDES = %w[.git/ legacy/ datasets/out/ packer/_output/ packer/_iso/ packer_cache/ output-*/
+                      deploy/.vagrant/ deploy/.vagrant-vmware/ deploy/.state/].freeze
   ANSIBLE_VENV = '/opt/olympus/ansible'
 
   # Only the secrets a role needs are handed to the guest that runs it.
