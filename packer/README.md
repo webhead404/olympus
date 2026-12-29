@@ -8,7 +8,7 @@ directory doesn't use.
 
 | Box (`olympus build <box>`) | Directory | Sources | Arch |
 |-----------------------------|-----------|---------|------|
-| `elastomic` | `rocky9/` with `-var flavor=elastomic` (Rocky is the default base; tested end to end) | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
+| `elastomic` | `rocky9/`, as the `elastomic` build (Rocky is the default base; tested end to end) | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
 | `rocky9` | `rocky9/` | vmware-iso, virtualbox-iso, qemu | x86_64, aarch64 |
 | `windows11` | `windows11/` | vmware-iso, virtualbox-iso, qemu (x86_64 only) | x86_64, aarch64 (VMware Fusion) |
 
@@ -33,6 +33,7 @@ vagrant box add --name olympus/rocky9 --provider vmware_desktop --architecture a
 ```
 
 `./olympus build rocky9 --provider vmware` runs the same steps for you.
+For the detection node, use `-only='vmware-iso.elastomic'`. Without `-only`, Packer builds both boxes for every provider.
 
 * **Ansible never runs on the build host.** Linux boxes bake with the `ansible-local` provisioner:
   Packer uploads `ansible/` into the VM and runs it from the venv that `bootstrap-ansible.sh`

@@ -9,6 +9,11 @@
 - New: `olympus ludus export|package|deploy` deploys the range to a Ludus server: a range config using the
   `badsectorlabs` Elastic roles plus `olympus_linux` and `olympus_windows` roles. Deployed once to a live Ludus 1.11.6 server with no failed tasks; see `docs/ludus.md`.
 - New: `olympus prereqs --provider <p> --box <b>` checks Python, git, Vagrant, rsync, the provider and plugin, Packer version, the ISO tool, the Windows 11 ISO and free disk, and prints one install command.
+- New: `olympus` with no command opens a menu (tick boxes to build and VMs to provision) that shows the exact command
+  and what it does before running it. The menu and `-h` share one set of explanations.
+- New: `olympus build` takes several boxes. New commands from `stationctl`: `boxes`, `suspend`, `resume`, `reboot`,
+  `snapshot`, `nuke`, `detect health` and `detect clear-alerts`. `--provider` works on every VM command.
+- Fixed: the rsync into Linux guests skips Packer caches and `deploy/.state`, which holds the lab's secrets.
 - New: provider abstraction, VMware-first (Workstation/Fusion), with VirtualBox, libvirt, QEMU and
   Parallels as alternatives. Boxes are selected by architecture, so Apple Silicon runs native arm64
   guests.

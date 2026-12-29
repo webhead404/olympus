@@ -71,6 +71,8 @@ vagrant box add --force --name olympus/rocky9 --provider libvirt packer/_output/
 
 `./olympus provision [vm]` re-runs provisioning. It also rsyncs the repo first, because providers
 other than VMware copy the repo into the guest and don't re-sync on `vagrant provision`.
+If the very first sync into a VM failed, Vagrant doesn't remember the folder and `vagrant rsync` skips it
+without a message; run `./olympus reboot <vm> --provision` instead.
 `./olympus halt` stops the VMs. Leave them halted when you finish.
 
 ### 2.3 Windows 11 ISO
@@ -293,7 +295,7 @@ VMware builds; that CI path has never been run.
 
 | Path | Purpose |
 |---|---|
-| `olympus`, `olympus.ps1`, `cli/olympus/` | The CLI (`build`, `up`, `provision`, `halt`, `creds`, `dataset`, `scenario`). `python -W error::ResourceWarning -m unittest discover cli/tests` runs its tests. |
+| `olympus`, `olympus.ps1`, `cli/olympus/` | The CLI and its menu (`tui.py`). `helptext.py` holds the text that both the menu and `-h` show. `python -W error::ResourceWarning -m unittest discover cli/tests` runs its tests. |
 | `packer/<box>/*.pkr.hcl` | Packer templates and variables. `packer fmt -check` and `packer validate -only='<source>.<box>'` run in CI. |
 | `packer/wsl/` | `build.sh`, the `VBoxManage` translator, `relay.py` and the `win` xorriso shim for WSL builds. |
 | `deploy/Vagrantfile`, `deploy/providers/*.rb` | The range. `deploy/config.yml` is the committed config; `deploy/config.local.yml` is Git-ignored. |

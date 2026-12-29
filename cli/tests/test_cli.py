@@ -1,14 +1,21 @@
 """Unit tests for the pure parts of the CLI (no VMs needed): python -m unittest discover cli/tests"""
+import argparse
+import contextlib
+import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from olympus import attack, core, dataset, defend, forge, ludus, prereqs, truth  # noqa: E402
+from olympus import attack, core, dataset, defend, forge, helptext, ludus, prereqs, truth, tui  # noqa: E402
+from olympus import __main__ as cli  # noqa: E402
 from olympus.__main__ import build_parser  # noqa: E402
 
 CFG = {
@@ -746,6 +753,205 @@ class ParserTests(unittest.TestCase):
         a = p.parse_args(["dataset", "forge", "--bundle", "b", "--packages", "p", "--only", "zeek,asa"])
         self.assertEqual((a.action, a.bundle, a.only), ("forge", "b", "zeek,asa"))
         self.assertEqual(p.parse_args(["dataset", "truth", "--bundle", "b", "--no-label"]).no_label, True)
+
+
+
+class HelpTests(unittest.TestCase):
+    def test_every_command_is_explained_and_grouped_once(self):
+        sub = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+        grouped = [n for _, names in helptext.GROUPS for n in names]
+        self.assertEqual(sorted(grouped), sorted(sub.choices))
+        self.assertEqual(sorted(helptext.HELP), sorted(sub.choices))
+        for name, parser in sub.choices.items():
+            text = " ".join(parser.format_help().split())
+            self.assertIn(" ".join(helptext.HELP[name][1].split()), text)
+
+    def test_no_command_without_a_terminal_prints_help(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch("sys.stdin", io.StringIO()):
+            self.assertEqual(cli.main([]), 2)
+        self.assertIn("Boxes (the VM images)", out.getvalue())
+
+
+class Recorder:
+    """Stands in for core.run: records the commands instead of running them."""
+
+    def __init__(self, fail=(), stdout=""):
+        self.calls, self.envs, self.fail, self.stdout = [], [], fail, stdout
+
+    def __call__(self, cmd, cwd=None, env=None, check=True, capture=False):
+        self.calls.append(cmd)
+        self.envs.append(env or {})
+        code = int(any(f in " ".join(cmd) for f in self.fail))
+        if code and check:
+            raise core.OlympusError("command failed")
+        return subprocess.CompletedProcess(cmd, code, self.stdout, "")
+
+
+class CommandTests(unittest.TestCase):
+    def run_cli(self, *argv, **kw):
+        rec = Recorder(**kw)
+        with mock.patch.object(core, "run", rec), mock.patch.object(cli, "run", rec), \
+                contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(list(argv))
+        return code, rec, err.getvalue()
+
+    def build(self, *argv, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "_output").mkdir()
+            for b in ("elastomic", "rocky9", "windows11"):
+                (Path(d) / "_output" / f"virtualbox-olympus-{b}-x86_64-1.box").touch()
+            with mock.patch.object(cli, "PACKER", Path(d)):
+                return self.run_cli("build", *argv, "--provider", "virtualbox", "--arch", "x86_64", **kw)
+
+    def test_build_several_boxes_in_order(self):
+        code, rec, _ = self.build("elastomic", "rocky9", "elastomic")
+        self.assertEqual(code, 0)
+        self.assertEqual([a for c in rec.calls for a in c if a.startswith("-only")],
+                         ["-only=virtualbox-iso.elastomic", "-only=virtualbox-iso.rocky9"])
+        self.assertEqual([c[5] for c in rec.calls if c[1:3] == ["box", "add"]], ["olympus/elastomic", "olympus/rocky9"])
+
+    def test_build_goes_on_after_a_failure_and_reports_it(self):
+        code, rec, err = self.build("elastomic", "rocky9", fail=["iso.elastomic"])
+        self.assertEqual(code, 2)
+        self.assertIn("failed: elastomic; built: rocky9", err)
+
+    def test_lifecycle_verbs(self):
+        for argv, want in [
+            (["reboot", "rocky9"], ["reload", "rocky9", "--no-provision"]),
+            (["reboot", "rocky9", "--provision"], ["reload", "rocky9", "--provision"]),
+            (["suspend"], ["suspend"]),
+            (["resume", "rocky9"], ["resume", "rocky9", "--no-provision"]),
+            (["up", "--provider", "vmware"], ["up", "--provider", "vmware_desktop"]),
+            (["snapshot", "restore", "rocky9"], ["snapshot", "restore", "rocky9", "clean", "--no-provision"]),
+        ]:
+            _, rec, _ = self.run_cli(*argv)
+            self.assertEqual(rec.calls[-1][1:], want)
+
+    def test_provider_reaches_the_vagrantfile_for_every_call(self):
+        _, rec, _ = self.run_cli("provision", "rocky9", "--provider", "virtualbox")
+        self.assertEqual(len(rec.calls), 2)  # rsync, then provision
+        self.assertTrue(all(e["VAGRANT_DEFAULT_PROVIDER"] == "virtualbox" for e in rec.envs))
+
+    LISTING = ("bento/ubuntu-24.04 (virtualbox, 202510.26.0, (amd64))\n"
+               "olympus/rocky9     (virtualbox, 0, (amd64))\nolympus/rocky9     (vmware_desktop, 0, (amd64))\n")
+
+    def test_nuke_only_removes_olympus_boxes(self):
+        code, rec, _ = self.run_cli("nuke", "--force", stdout=self.LISTING)
+        self.assertEqual(code, 0)
+        self.assertEqual(rec.calls[1][1:], ["destroy", "--force"])
+        self.assertEqual([(c[3], c[5]) for c in rec.calls[2:]],
+                         [("olympus/rocky9", "virtualbox"), ("olympus/rocky9", "vmware_desktop")])
+
+    def test_nuke_needs_the_word_and_stops_if_destroy_fails(self):
+        with mock.patch("builtins.input", return_value="y"):
+            code, rec, _ = self.run_cli("nuke", stdout=self.LISTING)
+        self.assertEqual((code, len(rec.calls)), (1, 1))
+        code, rec, _ = self.run_cli("nuke", "--force", stdout=self.LISTING, fail=["destroy"])
+        self.assertEqual((code, len(rec.calls)), (2, 2))
+
+    def test_states_from_vagrant(self):
+        out = "1,rocky9,metadata,provider,virtualbox\n2,rocky9,state,running\n2,,ui,info,x\n3,redops,state,not_created\n"
+        self.assertEqual(core.parse_states(out), {"rocky9": "running", "redops": "not_created"})
+
+
+class FakeTerm:
+    def __init__(self, size=(80, 24)):
+        self.keys, self.frames, self.dims = [], [], size
+
+    def size(self):
+        return self.dims
+
+    def draw(self, lines):
+        self.frames.append(lines)
+
+    def key(self):
+        return self.keys.pop(0)
+
+    def open(self):
+        pass
+
+    close = open
+
+
+class MenuTests(unittest.TestCase):
+    STATES = {"elastomic": "running", "windows11": "not_created", "rocky9": "running"}
+
+    def drive(self, label, keys, provider="virtualbox", states=None, scenario=None):
+        """Pick one entry, press keys, and return (commands run, screens)."""
+        term, ran = FakeTerm(), []
+        menu = tui.Menu(term, lambda argv: ran.append(argv) or 0, pause=lambda _: None)
+        menu.provider, menu.scenario = provider, scenario
+        entry = next(e for _, es in tui.SECTIONS for e in es if e.label == label)
+        term.keys = list(keys)
+        with mock.patch.object(tui, "vm_states", lambda *a: dict(states or self.STATES)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            menu.launch(entry)
+        self.assertEqual(term.keys, [], "keys left over")
+        for argv in ran:
+            build_parser().parse_args(argv)  # what the menu builds is always a valid command
+        return ran, term.frames
+
+    def test_build_several(self):
+        ran, frames = self.drive("Build boxes", ["enter", "space", "down", "space", "enter", "enter"])
+        self.assertEqual(ran, [["build", "elastomic", "rocky9", "--provider", "virtualbox"]])
+        last = "\n".join(frames[-1])
+        self.assertIn("olympus", last)
+        self.assertIn("build elastomic rocky9 --provider virtualbox", last)
+        self.assertIn("packer build", last)
+
+    def test_build_asks_for_a_hypervisor_when_auto(self):
+        ran, _ = self.drive("Build boxes", ["a", "enter", "down", "enter", "enter"], provider="auto")
+        self.assertEqual(ran, [["build", "elastomic", "rocky9", "windows11", "--provider", "virtualbox"]])
+
+    def test_provision_ticks_running_vms(self):
+        ran, _ = self.drive("Provision VMs", ["enter", "enter"], scenario="baseline")
+        self.assertEqual(ran, [["provision", "elastomic", "rocky9", "--scenario", "baseline", "--provider", "virtualbox"]])
+
+    def test_going_back_runs_nothing(self):
+        self.assertEqual(self.drive("Provision VMs", ["back"])[0], [])
+        self.assertEqual(self.drive("Provision VMs", ["enter", "back"])[0], [])
+
+    def test_deleting_starts_unticked_and_needs_y(self):
+        ran, frames = self.drive("Delete VMs", ["enter", "space", "enter", "enter", "y"], provider="auto")
+        self.assertEqual(ran, [["destroy", "elastomic", "--force"]])
+        self.assertTrue(any(line.startswith("!") for line in frames[-1]))
+
+    def test_no_vm_in_a_fitting_state(self):
+        ran, frames = self.drive("Resume VMs", ["enter"])
+        self.assertEqual(ran, [])
+        self.assertIn("No VM is in the right state", " ".join(frames[-1]))
+
+    def test_every_entry_gives_a_valid_command(self):
+        states = {"elastomic": "running", "rocky9": "saved"}
+        for _, entries in tui.SECTIONS:
+            for e in entries:
+                picks = e.label not in ("Check this computer", "List boxes", "Show VM status", "Clear alerts", "Clear all data",
+                                        "Show URLs and passwords", "Check Elasticsearch and Kibana", "Delete all VMs and boxes")
+                keys = (["a", "enter"] if e.label in ("Build boxes", "Go back to the snapshot", "Delete VMs") else
+                        ["enter"] if picks else []) + ["y" if e.danger else "enter"]
+                with self.subTest(e.label):
+                    self.assertEqual(len(self.drive(e.label, keys, states=states)[0]), 1)
+
+    def test_selected_row_and_keys_stay_on_a_small_screen(self):
+        term = FakeTerm((60, 16))
+        menu = tui.Menu(term, lambda argv: 0)
+        term.keys = ["down"] * 25 + ["q"]
+        menu.loop()
+        for frame in term.frames:
+            self.assertLessEqual(len(frame), 16)
+            self.assertTrue(any(line.startswith(">") for line in frame))
+            self.assertIn("Q quit", frame[-1])
+
+    def test_choosing_default_overrides_the_environment(self):
+        with mock.patch.dict(os.environ, {"OLYMPUS_SCENARIO": "linux-only"}):
+            term = FakeTerm()
+            menu = tui.Menu(term, lambda argv: 0)
+            self.assertEqual(menu.scenario, "linux-only")
+            term.keys = ["enter"]
+            menu.pick_scenario()
+            self.assertIsNone(menu.scenario)
+            self.assertNotIn("OLYMPUS_SCENARIO", os.environ)
 
 
 if __name__ == "__main__":

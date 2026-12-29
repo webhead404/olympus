@@ -14,20 +14,10 @@ variable "rocky_major" {
   description = "Rocky Linux major release; the -latest boot ISO and CHECKSUM track its newest point release."
 }
 
-variable "flavor" {
-  type        = string
-  default     = "rocky9"
-  description = "rocky9 = plain victim/redops base; elastomic = + Docker and pre-pulled Elastic images."
-  validation {
-    condition     = contains(["rocky9", "elastomic"], var.flavor)
-    error_message = "The flavor must be rocky9 or elastomic."
-  }
-}
-
 variable "elastic_version" {
   type        = string
   default     = "9.5.7"
-  description = "Elastic images pre-pulled into the elastomic flavor."
+  description = "Elastic images pre-pulled into the elastomic box."
 }
 
 variable "headless" {

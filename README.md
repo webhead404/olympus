@@ -52,7 +52,7 @@ git clone https://github.com/webhead404/olympus && cd olympus
 ./olympus prereqs
 
 # Option A: build the boxes yourself (Packer is the source of truth; see packer/README.md)
-./olympus build elastomic && ./olympus build rocky9 && ./olympus build windows11
+./olympus build elastomic rocky9 windows11
 
 # Option B: try it without building any Linux boxes. Copy the example local config and point it at
 #           public boxes; the roles install whatever a stock box is missing.
@@ -93,11 +93,20 @@ detect/          ─► Elastic 9.x compose stack, brought up inside elastomic a
 
 ## Everyday commands
 
+Run `./olympus` (`.\olympus.ps1` on Windows) with no command to open a menu. You can tick several
+boxes to build or several VMs to provision, and it covers what `stationctl` did: suspend, resume,
+reboot, snapshots, clearing alerts or data, and deleting the lab. Before anything runs, it shows
+the exact command and what that command does. `./olympus -h` and `./olympus <command> -h` give the
+same explanations.
+
 ```sh
+./olympus build elastomic rocky9 --provider virtualbox   # one or more boxes
+./olympus reboot rocky9 --provision         # restart, copy the repo in again, provision
+./olympus snapshot save                     # and later: ./olympus snapshot restore
 ./olympus up --scenario ransomware-sim      # bring up only what a scenario needs
 ./olympus provision rocky9 --tags atomic_red_team
 ./olympus scenario list | show <name> | render <name>
-./olympus detect status|stop|restart|clear  # the Elastic containers inside elastomic
+./olympus detect health|status|stop|restart|clear|clear-alerts   # the Elastic stack on elastomic
 ./olympus dataset run --scenario baseline
 ./olympus destroy -f
 ```

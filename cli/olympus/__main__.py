@@ -7,19 +7,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+import textwrap
+import urllib.request
 from pathlib import Path
 
-from . import attack, dataset, defend, forge, ludus, prereqs, truth
+from . import attack, dataset, defend, forge, helptext, ludus, prereqs, truth
 from .core import (ANSIBLE, PACKER, REPO, OlympusError, enabled_vms, host_arch, host_os,
                    info, list_scenarios, load_resolved, load_secrets, render_inventory, resolve, run,
-                   vagrant, which)
+                   vagrant, vm_states, which)
 
-# box name -> (packer dir, extra -var args)
+# box name -> packer dir; the box name is also the name of its Packer build
 BOXES = {
-    "elastomic": ("rocky9", ["-var", "flavor=elastomic"]),
-    "rocky9": ("rocky9", []),
-    "windows11": ("windows11", []),
+    "elastomic": "rocky9",
+    "rocky9": "rocky9",
+    "windows11": "windows11",
 }
 # CLI provider -> (packer source type, vagrant box provider, packer post-processor provider label)
 PROVIDERS = {
@@ -62,47 +65,122 @@ def cmd_prereqs(args) -> int:
 # ---- build -------------------------------------------------------------------------------------
 
 def cmd_build(args) -> int:
-    packer_dir, extra = BOXES[args.box]
+    names = list(dict.fromkeys(args.boxes))
+    failed = []
+    for i, name in enumerate(names, 1):
+        if len(names) > 1:
+            info(f"box {i} of {len(names)}: {name}")
+        try:
+            build_box(name, args)
+        except OlympusError as e:
+            if len(names) == 1:
+                raise
+            info(f"{name} failed: {e}")
+            failed.append(name)
+    if failed:
+        built = [n for n in names if n not in failed]
+        raise OlympusError(f"failed: {', '.join(failed)}; built: {', '.join(built) or 'none'}")
+    return 0
+
+
+def build_box(box: str, args) -> None:
     source_type, box_provider, label = PROVIDERS[args.provider]
     arch = args.arch or ("aarch64" if host_arch() == "arm64" else "x86_64")
-    cwd = PACKER / packer_dir
-    flavor_name = "olympus-" + args.box
+    cwd = PACKER / BOXES[box]
     run(["packer", "init", "."], cwd=cwd)
-    run(["packer", "build", "-force", f"-only={source_type}.{packer_dir}",
-         "-var-file=../common/olympus.pkrvars.hcl", "-var", f"arch={arch}", *extra, *args.var_args, "."], cwd=cwd)
-    boxes = sorted((PACKER / "_output").glob(f"{label}-{flavor_name}-{arch}-*.box"),
+    run(["packer", "build", "-force", f"-only={source_type}.{box}",
+         "-var-file=../common/olympus.pkrvars.hcl", "-var", f"arch={arch}", *args.var_args, "."], cwd=cwd)
+    files = sorted((PACKER / "_output").glob(f"{label}-olympus-{box}-{arch}-*.box"),
                    key=lambda p: p.stat().st_mtime)
-    if not boxes:
+    if not files:
         raise OlympusError("packer finished but no .box was found in packer/_output")
     if args.no_add:
-        info(f"built {boxes[-1]}")
-        return 0
-    vagrant(["box", "add", "--force", "--name", f"olympus/{args.box}", "--provider", box_provider,
-             "--architecture", "arm64" if arch == "aarch64" else "amd64", str(boxes[-1])])
-    return 0
+        info(f"built {files[-1]}")
+        return
+    vagrant(["box", "add", "--force", "--name", f"olympus/{box}", "--provider", box_provider,
+             "--architecture", "arm64" if arch == "aarch64" else "amd64", str(files[-1])])
+
+
+def cmd_boxes(args) -> int:
+    return vagrant(["box", "list"], check=False).returncode
 
 
 # ---- lifecycle ---------------------------------------------------------------------------------
 
+def provider_env(args) -> dict:
+    """The Vagrantfile picks synced-folder and WinRM settings from its own provider choice, which
+    prefers VMware whenever the plugin is installed, so it must see an override for every verb."""
+    name = getattr(args, "provider", None)
+    return {"VAGRANT_DEFAULT_PROVIDER": {"vmware": "vmware_desktop"}.get(name, name)} if name else {}
+
+
 def passthrough(verb: str):
     def handler(args) -> int:
-        extra = {}
+        extra = provider_env(args)
         if getattr(args, "tags", None):
             extra["OLYMPUS_TAGS"] = args.tags
-        cmd = [verb, *args.machines]
+        cmd = [{"reboot": "reload"}.get(verb, verb), *args.machines]
         if verb == "destroy" and args.force:
             cmd.append("--force")
         if verb == "up" and args.provider:
-            cmd += ["--provider", args.provider]
-            # The Vagrantfile picks synced-folder and WinRM settings from its own provider choice, which
-            # prefers VMware whenever the plugin is installed, so it must see the override as well.
-            extra["VAGRANT_DEFAULT_PROVIDER"] = args.provider
+            cmd += ["--provider", extra["VAGRANT_DEFAULT_PROVIDER"]]
+        if verb == "resume":
+            cmd.append("--no-provision")
+        if verb == "reboot":
+            cmd.append("--provision" if args.provision else "--no-provision")
         if verb == "provision":
             # Providers that rsync the repo into the guest (everything but VMware) do not re-sync
             # on `vagrant provision`, so edited roles would be ignored. Harmless on VMware.
-            vagrant(["rsync", *args.machines], scenario=args.scenario, check=False)
+            vagrant(["rsync", *args.machines], scenario=args.scenario, check=False, extra_env=extra)
         return vagrant(cmd, scenario=args.scenario, check=False, extra_env=extra).returncode
     return handler
+
+
+def cmd_snapshot(args) -> int:
+    extra = provider_env(args)
+    names = args.machines
+    if not names:
+        names = [n for n, state in vm_states(args.scenario, extra).items() if state != "not_created"]
+        if not names:
+            raise OlympusError("no VMs exist yet: run `olympus up` first")
+    failed = []
+    for name in names:
+        cmd = ["snapshot", args.action, name]
+        if args.action != "list":
+            cmd.append(args.name)
+        if args.action == "save" and args.force:
+            cmd.append("--force")
+        if args.action == "restore":
+            cmd.append("--no-provision")
+        if vagrant(cmd, scenario=args.scenario, check=False, extra_env=extra).returncode:
+            failed.append(name)
+    if failed:
+        raise OlympusError(f"snapshot {args.action} failed for: {', '.join(failed)}")
+    return 0
+
+
+def olympus_boxes(listing: str) -> list[tuple[str, str]]:
+    """(name, provider) of every olympus/* box in `vagrant box list` output."""
+    found = re.findall(r"^(olympus/\S+)\s+\(([^,)]+)", listing, re.M)
+    return list(dict.fromkeys(found))
+
+
+def cmd_nuke(args) -> int:
+    boxes = olympus_boxes(vagrant(["box", "list"], capture=True).stdout)
+    print("This deletes every VM in the lab, with its data and snapshots, and these boxes:")
+    print("\n".join(f"  {n} ({p})" for n, p in boxes) or "  (no olympus boxes found)")
+    if not args.force:
+        try:
+            answer = input("Type nuke to continue: ")
+        except EOFError:
+            answer = ""
+        if answer.strip() != "nuke":
+            print("Cancelled. Nothing was deleted.")
+            return 1
+    vagrant(["destroy", "--force"], scenario=args.scenario, extra_env=provider_env(args))
+    for name, provider in boxes:
+        vagrant(["box", "remove", name, "--provider", provider, "--all", "--all-architectures", "--force"])
+    return 0
 
 
 def cmd_ludus(args) -> int:
@@ -124,7 +202,43 @@ def cmd_creds(args) -> int:
     return 0
 
 
+def detect_health(es: dataset.Elastic, ip: str) -> int:
+    ok = True
+    try:
+        h = es.call("GET", "/_cluster/health")
+        ok = h["status"] != "red"
+        print(f"Elasticsearch: {h['status']} ({h['number_of_nodes']} node, {h['active_shards']} active shards)")
+    except (OlympusError, OSError) as e:
+        ok = False
+        print(f"Elasticsearch: not reachable ({e})")
+    try:
+        req = urllib.request.Request(f"https://{ip}:5601/api/status", headers={"Authorization": es.auth})
+        with urllib.request.urlopen(req, context=es.ctx, timeout=30) as r:
+            level = json.loads(r.read())["status"]["overall"]["level"]
+        ok = ok and level == "available"
+        print(f"Kibana:        {level}")
+    except (OSError, ValueError, KeyError) as e:
+        ok = False
+        print(f"Kibana:        not ready ({e})")
+    return 0 if ok else 1
+
+
 def cmd_detect(args) -> int:
+    if args.action in ("health", "clear-alerts"):
+        vms = enabled_vms(load_resolved())
+        if "elastomic" not in vms:
+            raise OlympusError("this scenario has no elastomic VM")
+        ip = vms["elastomic"]["ip"]
+        es = dataset.Elastic(ip, load_resolved()["detect"]["share_port"], load_secrets()["elastic_password"])
+        if args.action == "health":
+            return detect_health(es, ip)
+        try:
+            res = es.call("POST", "/.alerts-security.alerts-*/_delete_by_query?conflicts=proceed&refresh=true",
+                          {"query": {"term": {"kibana.alert.workflow_status": "open"}}})
+        except OSError as e:
+            raise OlympusError(f"cannot reach Elasticsearch on elastomic: {e}") from e
+        print(f"Deleted {res.get('deleted', 0)} open alerts.")
+        return 0
     if args.action == "start":
         return vagrant(["provision", "elastomic"], extra_env={"OLYMPUS_TAGS": "elastomic_stack"},
                        check=False).returncode
@@ -357,10 +471,21 @@ def cmd_dataset(args) -> int:
 # ---- parser ------------------------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="olympus", description=__doc__.split("\n")[0])
-    sub = p.add_subparsers(dest="command", required=True)
+    p = argparse.ArgumentParser(
+        prog="olympus", usage="olympus [command] [options]",
+        description="Build, run and reset the Olympus threat emulation lab.\n\n" + helptext.overview(),
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", metavar="command", prog="olympus", help=argparse.SUPPRESS)
 
-    pr = sub.add_parser("prereqs", help="check (and explain how to fix) what this host needs for a provider and boxes")
+    def command(name: str) -> argparse.ArgumentParser:
+        summary, detail = helptext.HELP[name]
+        return sub.add_parser(name, description=f"{summary[0].upper()}{summary[1:]}.\n\n"
+                              + textwrap.fill(detail, 90, break_on_hyphens=False),
+                              formatter_class=argparse.RawDescriptionHelpFormatter)
+
+    command("menu").set_defaults(func=cmd_menu)
+
+    pr = command("prereqs")
     pr.add_argument("--provider", choices=["vmware", "virtualbox", "qemu", "ludus"],
                     help="check this provider in full (default: general checks and which providers are ready)")
     pr.add_argument("--box", action="append", choices=sorted(BOXES),
@@ -368,40 +493,61 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--deploy-only", action="store_true", help="skip the box-building checks (Packer, ISO)")
     pr.set_defaults(func=cmd_prereqs)
 
-    b = sub.add_parser("build", help="build a box with Packer and add it to Vagrant")
-    b.add_argument("box", choices=sorted(BOXES))
-    b.add_argument("--provider", choices=sorted(PROVIDERS), default="vmware")
+    b = command("build")
+    b.add_argument("boxes", nargs="+", choices=sorted(BOXES), metavar="box",
+                   help=f"one or more of: {', '.join(sorted(BOXES))}")
+    b.add_argument("--provider", choices=sorted(PROVIDERS), default="vmware",
+                   help="hypervisor to build for (default: vmware)")
     b.add_argument("--arch", choices=["x86_64", "aarch64"], help="default: the host's architecture")
     b.add_argument("--no-add", action="store_true", help="build only; don't `vagrant box add`")
     b.add_argument("--var", dest="var_args", action="append", default=[], type=lambda v: f"-var={v}",
                    help="extra Packer variable, e.g. --var iso_checksum=sha256:...")
     b.set_defaults(func=cmd_build)
 
-    for verb, helptext in [("up", "create/start the range"), ("provision", "re-run provisioning"),
-                           ("status", "show VM state"), ("halt", "stop VMs"), ("destroy", "delete VMs")]:
-        c = sub.add_parser(verb, help=helptext)
-        c.add_argument("machines", nargs="*", help="VM names (default: all enabled)")
+    command("boxes").set_defaults(func=cmd_boxes)
+
+    def vm_options(c: argparse.ArgumentParser) -> None:
         c.add_argument("--scenario", "-s", help="scenarios/<name>.yml to layer over the config")
+        c.add_argument("--provider", help="hypervisor to use, by its Vagrant name: vmware_desktop, virtualbox, "
+                                          "libvirt, qemu, parallels (default: chosen from what is installed)")
+
+    for verb in ("up", "provision", "status", "suspend", "resume", "reboot", "halt", "destroy"):
+        c = command(verb)
+        c.add_argument("machines", nargs="*", metavar="vm", help="VM names (default: all enabled)")
+        vm_options(c)
         if verb in ("up", "provision"):
             c.add_argument("--tags", help="comma-separated roles/modules to run (e.g. sysmon,elastic_agent)")
-        if verb == "up":
-            c.add_argument("--provider", help="override provider selection")
+        if verb == "reboot":
+            c.add_argument("--provision", action="store_true", help="also provision the VMs after the restart")
         if verb == "destroy":
-            c.add_argument("--force", "-f", action="store_true")
+            c.add_argument("--force", "-f", action="store_true", help="don't ask for confirmation")
         c.set_defaults(func=passthrough(verb))
 
-    sub.add_parser("creds", help="print lab URLs and generated credentials").set_defaults(func=cmd_creds)
+    sn = command("snapshot")
+    sn.add_argument("action", choices=["save", "restore", "list", "delete"])
+    sn.add_argument("machines", nargs="*", metavar="vm", help="VM names (default: every VM that exists)")
+    sn.add_argument("--name", default="clean", help="snapshot name (default: clean)")
+    sn.add_argument("--force", "-f", action="store_true", help="save: replace a snapshot with the same name")
+    vm_options(sn)
+    sn.set_defaults(func=cmd_snapshot)
 
-    d = sub.add_parser("detect", help="manage the Elastic containers inside elastomic")
-    d.add_argument("action", choices=["start", "status", "stop", "restart", "clear"])
+    nk = command("nuke")
+    nk.add_argument("--force", "-f", action="store_true", help="don't ask for confirmation")
+    vm_options(nk)
+    nk.set_defaults(func=cmd_nuke)
+
+    command("creds").set_defaults(func=cmd_creds)
+
+    d = command("detect")
+    d.add_argument("action", choices=["health", "status", "start", "stop", "restart", "clear", "clear-alerts"])
     d.set_defaults(func=cmd_detect)
 
-    s = sub.add_parser("scenario", help="list / show / render scenarios")
+    s = command("scenario")
     s.add_argument("action", choices=["list", "show", "render"])
     s.add_argument("name", nargs="?")
     s.set_defaults(func=cmd_scenario)
 
-    lu = sub.add_parser("ludus", help="deploy the range to a Ludus server (tested once on a live server)")
+    lu = command("ludus")
     lu.add_argument("action", choices=["export", "package", "deploy"],
                     help="export: write the Ludus range config; package: build the olympus_linux and "
                          "olympus_windows roles; deploy: both, then add the roles and deploy with the ludus CLI")
@@ -415,7 +561,7 @@ def build_parser() -> argparse.ArgumentParser:
     lu.add_argument("--dry-run", action="store_true", help="deploy: print the ludus commands instead of running them")
     lu.set_defaults(func=cmd_ludus)
 
-    ds = sub.add_parser("dataset", help="generate labeled telemetry datasets headlessly")
+    ds = command("dataset")
     ds.add_argument("action", choices=["run", "defend", "forge", "truth", "compile"])
     ds.add_argument("--scenario", "-s")
     ds.add_argument("--technique", "-t", action="append", help="ATT&CK id (repeatable)")
@@ -452,8 +598,19 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def cmd_menu(args) -> int:
+    from . import tui
+    return tui.start(main)
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.command:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):  # a script or CI: no menu to show
+            parser.print_help()
+            return 2
+        args.func = cmd_menu
     try:
         return args.func(args)
     except OlympusError as e:

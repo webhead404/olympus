@@ -46,7 +46,6 @@ jobs:
               (cd packer/$d && packer validate -var-file=../common/olympus.pkrvars.hcl -var arch=$arch $extra .)
             done
           done
-          (cd packer/rocky9 && packer validate -var-file=../common/olympus.pkrvars.hcl -var flavor=elastomic .)
 
   shell-powershell:
     runs-on: ubuntu-24.04

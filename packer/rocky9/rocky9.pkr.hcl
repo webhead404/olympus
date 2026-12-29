@@ -1,7 +1,7 @@
-# Rocky Linux 9 victim box (replaces the EOL CentOS 7 victim).
+# Rocky Linux 9 boxes: rocky9 (victim, replaces the EOL CentOS 7 one) and elastomic (+ Docker and the Elastic images).
 #
 #   packer init .
-#   packer build -var-file=../common/olympus.pkrvars.hcl -only='vmware-iso.rocky9' .
+#   packer build -var-file=../common/olympus.pkrvars.hcl -only='vmware-iso.rocky9' .      # or vmware-iso.elastomic
 
 packer {
   required_version = ">= 1.10.0"
@@ -15,16 +15,14 @@ packer {
 }
 
 locals {
-  arm       = var.arch == "aarch64"
-  iso_base  = "https://download.rockylinux.org/pub/rocky/${var.rocky_major}/isos/${var.arch}"
-  iso_url   = "${local.iso_base}/Rocky-${var.rocky_major}-latest-${var.arch}-boot.iso"
-  checksum  = "file:${local.iso_base}/CHECKSUM"
-  elastomic = var.flavor == "elastomic"
-  box_name  = "olympus-${local.elastomic ? "elastomic" : "rocky9"}-${var.arch}"
+  arm      = var.arch == "aarch64"
+  iso_base = "https://download.rockylinux.org/pub/rocky/${var.rocky_major}/isos/${var.arch}"
+  iso_url  = "${local.iso_base}/Rocky-${var.rocky_major}-latest-${var.arch}-boot.iso"
+  checksum = "file:${local.iso_base}/CHECKSUM"
   # elastomic bakes Docker too (same roles deploy uses) and needs room for the Elastic images/data.
-  bake_roles = local.elastomic ? "common,docker" : "common"
+  bake_roles = { rocky9 = "common", elastomic = "common,docker" }
   repo_root  = "${path.root}/../.."
-  disk_mb    = local.elastomic ? 102400 : 40960
+  disk_mb    = { rocky9 = 40960, elastomic = 102400 }
   ssh        = { username = "vagrant", password = "vagrant", timeout = "60m" }
 
   http_content = {
@@ -45,7 +43,6 @@ locals {
 }
 
 source "vmware-iso" "rocky9" {
-  vm_name              = local.box_name
   guest_os_type        = local.arm ? "arm-rhel9-64" : "rhel9-64"
   version              = 20
   firmware             = "efi"
@@ -53,7 +50,6 @@ source "vmware-iso" "rocky9" {
   iso_checksum         = local.checksum
   cpus                 = var.cpus
   memory               = var.memory
-  disk_size            = local.disk_mb
   disk_adapter_type    = "nvme"
   network_adapter_type = "vmxnet3"
   usb                  = true
@@ -69,14 +65,12 @@ source "vmware-iso" "rocky9" {
 }
 
 source "virtualbox-iso" "rocky9" {
-  vm_name              = local.box_name
   guest_os_type        = local.arm ? "RedHat9_arm64" : "RedHat9_64"
   firmware             = "efi"
   iso_url              = local.iso_url
   iso_checksum         = local.checksum
   cpus                 = var.cpus
   memory               = var.memory
-  disk_size            = local.disk_mb
   hard_drive_interface = "sata"
   guest_additions_mode = "upload"
   guest_additions_path = "/home/vagrant/VBoxGuestAdditions.iso"
@@ -91,7 +85,6 @@ source "virtualbox-iso" "rocky9" {
 }
 
 source "qemu" "rocky9" {
-  vm_name      = "${local.box_name}.qcow2"
   qemu_binary  = local.arm ? "qemu-system-aarch64" : "qemu-system-x86_64"
   machine_type = local.arm ? "virt" : "q35"
   cpu_model    = var.qemu_accelerator == "tcg" ? "max" : "host"
@@ -103,7 +96,6 @@ source "qemu" "rocky9" {
   iso_checksum      = local.checksum
   cpus              = var.cpus
   memory            = var.memory
-  disk_size         = "${local.disk_mb}M"
   format            = "qcow2"
   disk_interface    = "virtio"
   net_device        = "virtio-net"
@@ -118,7 +110,37 @@ source "qemu" "rocky9" {
 }
 
 build {
-  sources = ["source.vmware-iso.rocky9", "source.virtualbox-iso.rocky9", "source.qemu.rocky9"]
+  # One named build per box, so -only and the log prefix say which box it is (virtualbox-iso.elastomic).
+  source "source.vmware-iso.rocky9" {
+    name      = "rocky9"
+    vm_name   = "olympus-rocky9-${var.arch}"
+    disk_size = local.disk_mb.rocky9
+  }
+  source "source.vmware-iso.rocky9" {
+    name      = "elastomic"
+    vm_name   = "olympus-elastomic-${var.arch}"
+    disk_size = local.disk_mb.elastomic
+  }
+  source "source.virtualbox-iso.rocky9" {
+    name      = "rocky9"
+    vm_name   = "olympus-rocky9-${var.arch}"
+    disk_size = local.disk_mb.rocky9
+  }
+  source "source.virtualbox-iso.rocky9" {
+    name      = "elastomic"
+    vm_name   = "olympus-elastomic-${var.arch}"
+    disk_size = local.disk_mb.elastomic
+  }
+  source "source.qemu.rocky9" {
+    name      = "rocky9"
+    vm_name   = "olympus-rocky9-${var.arch}.qcow2"
+    disk_size = "${local.disk_mb.rocky9}M"
+  }
+  source "source.qemu.rocky9" {
+    name      = "elastomic"
+    vm_name   = "olympus-elastomic-${var.arch}.qcow2"
+    disk_size = "${local.disk_mb.elastomic}M"
+  }
 
   provisioner "shell" {
     execute_command = local.sudo
@@ -158,7 +180,7 @@ build {
     playbook_dir            = "${local.repo_root}/ansible"
     playbook_file           = "${local.repo_root}/ansible/playbooks/bake.yml"
     group_vars              = "${local.repo_root}/ansible/playbooks/group_vars"
-    extra_arguments         = ["--extra-vars", "olympus_bake_roles=${local.bake_roles}"]
+    extra_arguments         = ["--extra-vars", "olympus_bake_roles=${local.bake_roles[source.name]}"]
     clean_staging_directory = true
   }
 
@@ -166,7 +188,7 @@ build {
   provisioner "shell" {
     execute_command = local.sudo
     inline = [
-      "[ '${var.flavor}' = elastomic ] || exit 0",
+      "[ '${source.name}' = elastomic ] || exit 0",
       "for i in elasticsearch/elasticsearch kibana/kibana elastic-agent/elastic-agent; do docker pull docker.elastic.co/$i:${var.elastic_version}; done",
     ]
   }
@@ -177,7 +199,7 @@ build {
   }
 
   post-processor "vagrant" {
-    output            = "${var.output_dir}/{{ .Provider }}-${local.box_name}-${var.box_version}.box"
+    output            = "${var.output_dir}/{{ .Provider }}-olympus-${source.name}-${var.arch}-${var.box_version}.box"
     compression_level = 6
   }
 }

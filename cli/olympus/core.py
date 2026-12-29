@@ -102,6 +102,20 @@ def resolve(scenario: str | None = None) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def parse_states(output: str) -> dict:
+    """VM name -> state from `vagrant status --machine-readable`, in lab order."""
+    rows = (line.split(",", 3) for line in output.splitlines())
+    return {r[1]: r[3].strip() for r in rows if len(r) == 4 and r[2] == "state" and r[1]}
+
+
+def vm_states(scenario: str | None = None, extra_env: dict | None = None) -> dict:
+    res = vagrant(["status", "--machine-readable"], scenario=scenario, check=False, capture=True,
+                  extra_env=extra_env)
+    if res.returncode:
+        raise OlympusError("Vagrant could not report the VMs: " + (res.stderr or res.stdout).strip()[-600:])
+    return parse_states(res.stdout)
+
+
 def load_resolved() -> dict:
     path = STATE / "resolved.json"
     if not path.exists():

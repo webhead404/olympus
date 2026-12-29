@@ -23,17 +23,15 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-extra=()
 case $box in
-  rocky9) dir=rocky9 ;;
-  elastomic) dir=rocky9 extra=(-var flavor=elastomic) ;;
+  rocky9 | elastomic) dir=rocky9 ;;
   windows11) dir=windows11 ;;
   *) die "$usage" ;;
 esac
-only="$provider-iso.*"
+only="$provider-iso.$box"
 case $provider in
   virtualbox | vmware) ;;
-  qemu) only="qemu.*" ;;
+  qemu) only="qemu.$box" ;;
   *) die "$usage" ;;
 esac
 
@@ -43,7 +41,7 @@ esac
 build() { # build <packer command...>
   cd "$here/../$dir"
   "$@" init .
-  "$@" build "-only=$only" -var-file=../common/olympus.pkrvars.hcl "${extra[@]}" "${passthru[@]}" .
+  "$@" build "-only=$only" -var-file=../common/olympus.pkrvars.hcl "${passthru[@]}" .
 }
 
 # Packer builds the Windows answer-file CD with xorriso, from whichever side it runs on.

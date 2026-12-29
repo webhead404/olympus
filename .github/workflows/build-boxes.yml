@@ -67,8 +67,7 @@ jobs:
           # checkout wipes the workspace, so boxes and downloaded ISOs live in the runner's home.
           boxes="${BOX_DIR:-$HOME/olympus-boxes}"
           export PACKER_CACHE_DIR="$HOME/olympus-packer-cache"
-          args=(-force "-only=$PROVIDER.*" -var-file=../common/olympus.pkrvars.hcl -var "output_dir=$boxes")
-          if [[ $BOX == elastomic ]]; then args+=(-var flavor=elastomic); fi
+          args=(-force "-only=$PROVIDER.$BOX" -var-file=../common/olympus.pkrvars.hcl -var "output_dir=$boxes")
           if [[ $BOX == windows11 ]]; then
             if [[ ! -f $WIN11_ISO || -z $WIN11_ISO_SHA256 ]]; then
               echo "::error::Set the repository variables OLYMPUS_WIN11_ISO (path on this runner) and OLYMPUS_WIN11_ISO_SHA256."
@@ -96,8 +95,8 @@ jobs:
       fail-fast: false
       matrix:
         box:
-          - {dir: rocky9, vars: "-var flavor=elastomic", name: elastomic}
-          - {dir: rocky9, vars: "", name: rocky9}
+          - {dir: rocky9, name: elastomic}
+          - {dir: rocky9, name: rocky9}
     steps:
       - uses: actions/checkout@v4
       - name: enable KVM
@@ -111,7 +110,7 @@ jobs:
         working-directory: packer/${{ matrix.box.dir }}
         run: |
           packer init .
-          packer build -only='qemu.*' -var-file=../common/olympus.pkrvars.hcl ${{ matrix.box.vars }} .
+          packer build -only='qemu.${{ matrix.box.name }}' -var-file=../common/olympus.pkrvars.hcl .
       - if: inputs.publish
         uses: actions/upload-artifact@v4
         with:
