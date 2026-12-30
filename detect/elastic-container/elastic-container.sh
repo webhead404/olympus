@@ -321,6 +321,14 @@ case "${ACTION}" in
   docker pull "docker.elastic.co/elastic-agent/elastic-agent:${STACK_VERSION}"
   ;;
 
+# Olympus: only start the containers; the elastomic_stack role waits for them and configures Kibana
+"up")
+  passphrase_reset
+  render_kibana_config
+  check_required_apps
+  ${COMPOSE} up -d --no-deps
+  ;;
+
 "start")
   passphrase_reset
   render_kibana_config

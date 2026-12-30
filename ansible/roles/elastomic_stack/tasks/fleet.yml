@@ -1,7 +1,7 @@
 ---
-# Idempotent Fleet reconciliation. elastic-container.sh does a first-pass setup; this makes the
-# result match deploy/config.yml every run (lab-IP Fleet/ES hosts, the victims' agent policy,
-# Elastic Defend + configured integrations) and publishes an enrollment token to the share.
+# Idempotent Fleet reconciliation. Every run makes Fleet match deploy/config.yml (lab-IP Fleet/ES
+# hosts, the victims' agent policy, Elastic Defend + configured integrations) and publishes an
+# enrollment token to the share.
 - name: Fleet | reconcile
   module_defaults:
     ansible.builtin.uri:
@@ -13,6 +13,7 @@
         kbn-xsrf: olympus
       body_format: json
       return_content: true
+      timeout: 600   # installing integration packages takes minutes on a slow host
   block:
     - name: Fleet | ensure Fleet is set up
       ansible.builtin.uri:
@@ -64,6 +65,7 @@
         body:
           hosts: ["https://{{ ec_lab_ip }}:9200"]
           ca_trusted_fingerprint: "{{ ec_ca_fp.stdout.split('=')[1] | replace(':', '') }}"
+          config_yaml: "ssl.verification_mode: certificate"
       changed_when: false
 
     - name: Fleet | read agent policies

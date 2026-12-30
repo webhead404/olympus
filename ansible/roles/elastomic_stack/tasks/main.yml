@@ -44,69 +44,101 @@
   failed_when: false
   no_log: true
 
-- name: Elastomic | do stack containers exist?
-  ansible.builtin.command: docker ps -aq --filter name=^ecp-elasticsearch$
-  register: ec_containers
-  changed_when: false
-  when: ec_es_probe.status | default(-1) != 200
+- name: Elastomic | start the stack and wait until it is ready
+  block:
+    - name: Elastomic | download container images (already in an olympus/elastomic box)
+      ansible.builtin.command: docker compose pull --quiet --policy missing
+      args:
+        chdir: "{{ ec_dir }}"
+      register: ec_pull
+      until: ec_pull.rc == 0
+      retries: 5
+      delay: 20
+      async: "{{ ec_pull_timeout }}"
+      poll: 15
+      changed_when: false
+      when: ec_es_probe.status | default(-1) != 200
 
-- name: Elastomic | first start (pulls images, creates CA, loads prebuilt rules)
-  ansible.builtin.command: ./elastic-container.sh start
-  args:
-    chdir: "{{ ec_dir }}"
-  async: "{{ ec_start_timeout }}"
-  poll: 15
-  changed_when: true
-  when:
-    - ec_es_probe.status | default(-1) != 200
-    - ec_containers.stdout | default('') | length == 0
+    # Compose returns once Elasticsearch and then Kibana report healthy.
+    - name: Elastomic | start containers and wait for them (up to {{ ec_start_timeout // 60 }} minutes)
+      ansible.builtin.command: ./elastic-container.sh up
+      args:
+        chdir: "{{ ec_dir }}"
+      async: "{{ ec_start_timeout }}"
+      poll: 15
+      changed_when: true
+      when: ec_es_probe.status | default(-1) != 200
 
-- name: Elastomic | restart existing containers
-  ansible.builtin.command: docker compose up -d --no-deps
-  args:
-    chdir: "{{ ec_dir }}"
-  changed_when: true
-  when:
-    - ec_es_probe.status | default(-1) != 200
-    - ec_containers.stdout | default('') | length > 0
+    # The setup container creates the CA in the first seconds to minutes after the start.
+    - name: Elastomic | publish the lab CA
+      ansible.builtin.command: docker cp ecp-elasticsearch:/usr/share/elasticsearch/config/certs/ca/ca.crt {{ ec_ca }}
+      register: ec_ca_copy
+      until: ec_ca_copy.rc == 0
+      retries: 60
+      delay: 10
+      changed_when: false
 
-- name: Elastomic | publish the lab CA
-  ansible.builtin.command: docker cp ecp-elasticsearch:/usr/share/elasticsearch/config/certs/ca/ca.crt {{ ec_ca }}
-  changed_when: false
+    - name: Elastomic | CA readable by the share service
+      ansible.builtin.file:
+        path: "{{ ec_ca }}"
+        mode: "0644"
 
-- name: Elastomic | CA readable by the share service
-  ansible.builtin.file:
-    path: "{{ ec_ca }}"
-    mode: "0644"
+    - name: Elastomic | Elasticsearch answers (TLS verified against the lab CA)
+      ansible.builtin.uri:
+        url: "{{ ec_es_url }}/_cluster/health"
+        user: elastic
+        password: "{{ ec_elastic_password }}"
+        force_basic_auth: true
+        ca_path: "{{ ec_ca }}"
+      register: ec_health
+      until: ec_health.status == 200 and ec_health.json.status in ['green', 'yellow']
+      retries: 60
+      delay: 10
+      no_log: true
 
-- name: Elastomic | wait for Elasticsearch (TLS verified against the lab CA)
-  ansible.builtin.uri:
-    url: "{{ ec_es_url }}/_cluster/health"
-    user: elastic
-    password: "{{ ec_elastic_password }}"
-    force_basic_auth: true
-    ca_path: "{{ ec_ca }}"
-  register: ec_health
-  until: ec_health.status == 200 and ec_health.json.status in ['green', 'yellow']
-  retries: 60
-  delay: 10
-  no_log: true
+    - name: Elastomic | Kibana answers
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/status"
+        user: elastic
+        password: "{{ ec_elastic_password }}"
+        force_basic_auth: true
+        ca_path: "{{ ec_ca }}"
+      register: ec_kbn
+      until: ec_kbn.status == 200 and ec_kbn.json.status.overall.level == 'available'
+      retries: 60
+      delay: 10
+      no_log: true
+  rescue:
+    - name: Elastomic | collect container state, logs and memory
+      ansible.builtin.shell: |
+        free -m
+        docker ps -a --format 'table {{ '{{' }}.Names{{ '}}' }}\t{{ '{{' }}.Status{{ '}}' }}'
+        docker inspect -f '{{ '{{' }}.Name{{ '}}' }} out-of-memory={{ '{{' }}.State.OOMKilled{{ '}}' }} restarts={{ '{{' }}.RestartCount{{ '}}' }}' $(docker ps -aq)
+        for c in ecp-elasticsearch-security-setup ecp-elasticsearch ecp-kibana; do
+          echo "--- $c"
+          docker logs --tail 15 "$c" 2>&1 | cut -c1-300
+        done
+      register: ec_diag
+      changed_when: false
+      failed_when: false
 
-- name: Elastomic | wait for Kibana
-  ansible.builtin.uri:
-    url: "{{ ec_kibana_url }}/api/status"
-    user: elastic
-    password: "{{ ec_elastic_password }}"
-    force_basic_auth: true
-    ca_path: "{{ ec_ca }}"
-  register: ec_kbn
-  until: ec_kbn.status == 200 and ec_kbn.json.status.overall.level == 'available'
-  retries: 60
-  delay: 10
-  no_log: true
+    - name: Elastomic | why the stack did not start
+      ansible.builtin.debug:
+        msg: "{{ ec_diag.stdout_lines }}"
+
+    - name: Elastomic | stop here
+      ansible.builtin.fail:
+        msg: >-
+          The Elastic stack did not become ready in task "{{ ansible_failed_task.name }}". The previous task shows
+          memory, container state and logs. The usual cause is too little memory or CPU on the host: give this VM
+          4 CPUs and 6 GB that the host really has free, or use the linux-only scenario. If it is only slow, raise
+          vars.elastic_start_timeout (seconds) in deploy/config.local.yml. Provisioning again carries on from here.
 
 - name: Elastomic | reconcile Fleet for the lab
   ansible.builtin.include_tasks: fleet.yml
+
+- name: Elastomic | install and enable Elastic's prebuilt rules
+  ansible.builtin.include_tasks: prebuilt_rules.yml
 
 - name: Elastomic | import detection content
   ansible.builtin.include_tasks: rules.yml

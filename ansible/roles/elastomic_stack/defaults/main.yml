@@ -17,4 +17,7 @@ ec_kibana_url: https://127.0.0.1:5601
 ec_es_url: https://127.0.0.1:9200
 ec_fleet_url: "https://{{ ec_lab_ip }}:8220"
 ec_ca: "{{ ec_share_dir }}/ca.crt"
-ec_start_timeout: 1800
+# How long the containers may take to become healthy. Slow or nested-virtualization hosts need more.
+ec_start_timeout: "{{ olympus.vars.elastic_start_timeout | default(3600) | int }}"
+ec_pull_timeout: 3600
+ec_rule_platforms: { linux: Linux, windows: Windows, macos: macOS }

@@ -165,6 +165,10 @@ Known issues:
   and delete its folder under your VirtualBox machine folder ("Machine settings file already exists").
 * **Old rocky9 box refuses SSH** ("Not allowed at this time", rsync fails). The box from 2026-12-14
   predates fixes; rebuild it. Always rebuild a box after template changes.
+* **Elasticsearch or Kibana doesn't become ready in time.** elastomic needs 6 GB of RAM the host really has
+  free (4 GB with `--scenario linux-only`), and nested virtualization is much slower. The failed run prints memory,
+  container state and logs. If it is only slow, set `vars: { elastic_start_timeout: 7200 }` in
+  `deploy/config.local.yml`. Then run `./olympus provision elastomic`; it continues where it stopped.
 * **Windows 11 Defend degraded.** On VirtualBox the windows11 agent shows `degraded` because the
   Elastic Defend unit reports a degraded policy. The data components are healthy and the same agent is
   online on libvirt. Cause not found; start with the endpoint log under

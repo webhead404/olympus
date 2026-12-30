@@ -14,6 +14,9 @@
 - New: `olympus build` takes several boxes. New commands from `stationctl`: `boxes`, `suspend`, `resume`, `reboot`,
   `snapshot`, `nuke`, `detect health` and `detect clear-alerts`. `--provider` works on every VM command.
 - Fixed: the rsync into Linux guests skips Packer caches and `deploy/.state`, which holds the lab's secrets.
+- Changed: elastomic's single "first start" task is now separate steps with their own waits (`vars.elastic_start_timeout`,
+  default 60 minutes). A failure prints memory, container state and logs, and
+  provisioning again continues where it stopped, including the prebuilt rules, which used to be skipped.
 - New: provider abstraction, VMware-first (Workstation/Fusion), with VirtualBox, libvirt, QEMU and
   Parallels as alternatives. Boxes are selected by architecture, so Apple Silicon runs native arm64
   guests.

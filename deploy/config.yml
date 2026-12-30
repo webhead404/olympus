@@ -118,4 +118,5 @@ vars:
   defender_mode: exclusions      # enabled | exclusions | disabled  (Windows victims)
   decoy_data: true               # plant fake loot on victim_services hosts
   caldera_agent: false           # deploy a Sandcat agent on victims (needs redops enabled)
+  elastic_start_timeout: 3600    # seconds the Elastic containers may take to become healthy
   atomic_techniques: []          # used by the dataset runner when a scenario names none

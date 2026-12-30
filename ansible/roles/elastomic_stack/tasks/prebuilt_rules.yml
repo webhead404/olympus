@@ -1,0 +1,72 @@
+---
+# Installs Elastic's prebuilt detection rules and enables the ones for the platforms chosen in
+# detect.enable_prebuilt_rules. A marker file records each finished platform, so an interrupted run is
+# picked up again, and rules you disable later in Kibana stay disabled.
+- name: Prebuilt rules | install and enable
+  module_defaults:
+    ansible.builtin.uri:
+      user: elastic
+      password: "{{ ec_elastic_password }}"
+      force_basic_auth: true
+      ca_path: "{{ ec_ca }}"
+      headers:
+        kbn-xsrf: olympus
+      body_format: json
+      return_content: true
+      timeout: 900
+  block:
+    - name: Prebuilt rules | set up the detection engine
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/detection_engine/index"
+        method: POST
+      register: ec_rules_index
+      until: ec_rules_index.status == 200
+      retries: 5
+      delay: 15
+
+    - name: Prebuilt rules | install (can take several minutes)
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/detection_engine/rules/prepackaged"
+        method: PUT
+      args:
+        creates: "{{ ec_dir }}/.prebuilt-rules-installed"
+      register: ec_rules_install
+      until: ec_rules_install is skipped or ec_rules_install.status | default(200) == 200
+      retries: 5
+      delay: 20
+
+    - name: Prebuilt rules | remember the installation
+      ansible.builtin.copy:
+        dest: "{{ ec_dir }}/.prebuilt-rules-installed"
+        content: "{{ ec_stack_version }}\n"
+        mode: "0644"
+        force: false
+
+    - name: Prebuilt rules | enable per platform (can take several minutes)
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/detection_engine/rules/_bulk_action"
+        method: POST
+        body:
+          action: enable
+          query: 'alert.attributes.tags: ("{{ item.value }}" OR "OS: {{ item.value }}")'
+      args:
+        creates: "{{ ec_dir }}/.prebuilt-rules-{{ item.key }}"
+      loop: "{{ ec_rule_platforms | dict2items }}"
+      loop_control:
+        label: "{{ item.value }}"
+      when: olympus.detect.enable_prebuilt_rules[item.key] | default(false)
+      register: ec_rules_enable
+      until: ec_rules_enable.status | default(200) == 200
+      retries: 5
+      delay: 20
+
+    - name: Prebuilt rules | remember the enabled platforms
+      ansible.builtin.copy:
+        dest: "{{ ec_dir }}/.prebuilt-rules-{{ item.key }}"
+        content: "enabled\n"
+        mode: "0644"
+        force: false
+      loop: "{{ ec_rule_platforms | dict2items }}"
+      loop_control:
+        label: "{{ item.value }}"
+      when: olympus.detect.enable_prebuilt_rules[item.key] | default(false)
