@@ -3,6 +3,8 @@ xpack.encryptedSavedObjects.encryptionKey: "__KIBANA_ENCRYPTION_KEY__"
 xpack.security.encryptionKey: "__KIBANA_ENCRYPTION_KEY__"
 xpack.reporting.encryptionKey: "__KIBANA_ENCRYPTION_KEY__"
 server.host: "0.0.0.0"
+# Kibana hangs up on a request that is silent this long (ms). Installing Fleet packages can take longer than the default.
+server.socketTimeout: 600000
 telemetry.optIn: false
 xpack.fleet.packages:
   - name: fleet_server

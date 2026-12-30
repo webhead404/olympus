@@ -2,6 +2,8 @@
 # Idempotent Fleet reconciliation. Every run makes Fleet match deploy/config.yml (lab-IP Fleet/ES
 # hosts, the victims' agent policy, Elastic Defend + configured integrations) and publishes an
 # enrollment token to the share.
+# On a slow host Kibana can drop a request and still finish the work, so each step that creates something is
+# retried, treats "already exists" (409) as done, and the result is read back afterwards.
 - name: Fleet | reconcile
   module_defaults:
     ansible.builtin.uri:
@@ -83,15 +85,22 @@
           description: "Olympus victims ({{ olympus.lab.name }})"
           monitoring_enabled: [logs, metrics]
           inactivity_timeout: 1209600
+        status_code: [200, 409]
       register: ec_policy_created
+      until: ec_policy_created.status in [200, 409]
+      retries: 20
+      delay: 30
       when: ec_policies.json['items'] | selectattr('name', 'equalto', ec_policy_name) | list | length == 0
-      changed_when: true
+      changed_when: ec_policy_created.status == 200
+
+    - name: Fleet | read agent policies again
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/agent_policies?perPage=1000"
+      register: ec_policies
 
     - name: Fleet | remember the policy id
       ansible.builtin.set_fact:
-        ec_policy_id: >-
-          {{ ec_policy_created.json.item.id if (ec_policy_created is changed)
-             else (ec_policies.json['items'] | selectattr('name', 'equalto', ec_policy_name) | first).id }}
+        ec_policy_id: "{{ (ec_policies.json['items'] | selectattr('name', 'equalto', ec_policy_name) | first).id }}"
 
     - name: Fleet | read package policies
       ansible.builtin.uri:
@@ -110,6 +119,20 @@
         url: "{{ ec_kibana_url }}/api/fleet/epm/packages/{{ item }}"
       loop: "{{ (['endpoint'] + ec_integrations) | difference(ec_present_pkgs) }}"
       register: ec_pkg_info
+
+    - name: Fleet | install integration packages (can take several minutes)
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/epm/packages/{{ item.item }}/{{ item.json.item.version }}"
+        method: POST
+        body: {}
+      loop: "{{ ec_pkg_info.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      register: ec_pkg_install
+      until: ec_pkg_install.status == 200
+      retries: 20
+      delay: 30
+      changed_when: false
 
     - name: Fleet | add Elastic Defend (EDR Complete)
       ansible.builtin.uri:
@@ -134,10 +157,15 @@
                     type: endpoint
                     endpointConfig:
                       preset: EDRComplete
+        status_code: [200, 409]
       loop: "{{ ec_pkg_info.results | selectattr('item', 'equalto', 'endpoint') | list }}"
       loop_control:
         label: endpoint
-      changed_when: true
+      register: ec_defend_added
+      until: ec_defend_added.status in [200, 409]
+      retries: 20
+      delay: 30
+      changed_when: ec_defend_added.status == 200
 
     - name: Fleet | add configured integrations with default inputs
       ansible.builtin.uri:
@@ -150,10 +178,30 @@
           package:
             name: "{{ item.item }}"
             version: "{{ item.json.item.version }}"
+        status_code: [200, 409]
       loop: "{{ ec_pkg_info.results | rejectattr('item', 'equalto', 'endpoint') | list }}"
       loop_control:
         label: "{{ item.item }}"
-      changed_when: true
+      register: ec_integration_added
+      until: ec_integration_added.status in [200, 409]
+      retries: 20
+      delay: 30
+      changed_when: ec_integration_added.status == 200
+
+    - name: Fleet | read package policies again
+      ansible.builtin.uri:
+        url: "{{ ec_kibana_url }}/api/fleet/package_policies?perPage=1000"
+      register: ec_pkg_policies
+
+    - name: Fleet | every integration is on the policy
+      ansible.builtin.assert:
+        that: (['endpoint'] + ec_integrations) | difference(ec_added_pkgs) | length == 0
+        fail_msg: "Missing from {{ ec_policy_name }}: {{ (['endpoint'] + ec_integrations) | difference(ec_added_pkgs) | join(', ') }}"
+        quiet: true
+      vars:
+        ec_added_pkgs: >-
+          {{ ec_pkg_policies.json['items'] | selectattr('policy_ids', 'contains', ec_policy_id)
+             | map(attribute='package.name') | list }}
 
     - name: Fleet | read enrollment tokens
       ansible.builtin.uri:

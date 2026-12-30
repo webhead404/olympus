@@ -25,6 +25,7 @@
     - { name: docker-compose.yml, mode: "0644" }
     - { name: kibana.yml.tmpl, mode: "0644" }
     - { name: elastic-container.sh, mode: "0755" }
+  register: ec_files
 
 - name: Elastomic | render .env
   ansible.builtin.template:
@@ -67,7 +68,16 @@
       async: "{{ ec_start_timeout }}"
       poll: 15
       changed_when: true
-      when: ec_es_probe.status | default(-1) != 200
+      when: ec_es_probe.status | default(-1) != 200 or ec_files is changed
+
+    - name: Elastomic | restart Kibana so it reads its new settings
+      ansible.builtin.command: docker compose restart kibana
+      args:
+        chdir: "{{ ec_dir }}"
+      changed_when: true
+      when:
+        - ec_es_probe.status | default(-1) == 200
+        - ec_files is changed
 
     # The setup container creates the CA in the first seconds to minutes after the start.
     - name: Elastomic | publish the lab CA
@@ -113,7 +123,8 @@
       ansible.builtin.shell: |
         free -m
         docker ps -a --format 'table {{ '{{' }}.Names{{ '}}' }}\t{{ '{{' }}.Status{{ '}}' }}'
-        docker inspect -f '{{ '{{' }}.Name{{ '}}' }} out-of-memory={{ '{{' }}.State.OOMKilled{{ '}}' }} restarts={{ '{{' }}.RestartCount{{ '}}' }}' $(docker ps -aq)
+        docker ps -aq | xargs docker inspect \
+          -f '{{ '{{' }}.Name{{ '}}' }} out-of-memory={{ '{{' }}.State.OOMKilled{{ '}}' }} restarts={{ '{{' }}.RestartCount{{ '}}' }}'
         for c in ecp-elasticsearch-security-setup ecp-elasticsearch ecp-kibana; do
           echo "--- $c"
           docker logs --tail 15 "$c" 2>&1 | cut -c1-300

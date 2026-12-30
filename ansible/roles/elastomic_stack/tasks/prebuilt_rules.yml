@@ -21,8 +21,8 @@
         method: POST
       register: ec_rules_index
       until: ec_rules_index.status == 200
-      retries: 5
-      delay: 15
+      retries: 20
+      delay: 30
 
     - name: Prebuilt rules | install (can take several minutes)
       ansible.builtin.uri:
@@ -32,8 +32,8 @@
         creates: "{{ ec_dir }}/.prebuilt-rules-installed"
       register: ec_rules_install
       until: ec_rules_install is skipped or ec_rules_install.status | default(200) == 200
-      retries: 5
-      delay: 20
+      retries: 20
+      delay: 30
 
     - name: Prebuilt rules | remember the installation
       ansible.builtin.copy:
@@ -57,8 +57,8 @@
       when: olympus.detect.enable_prebuilt_rules[item.key] | default(false)
       register: ec_rules_enable
       until: ec_rules_enable.status | default(200) == 200
-      retries: 5
-      delay: 20
+      retries: 20
+      delay: 30
 
     - name: Prebuilt rules | remember the enabled platforms
       ansible.builtin.copy:
