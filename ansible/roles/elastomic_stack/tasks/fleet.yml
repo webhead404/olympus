@@ -2,7 +2,7 @@
 # Idempotent Fleet reconciliation. Every run makes Fleet match deploy/config.yml (lab-IP Fleet/ES
 # hosts, the victims' agent policy, Elastic Defend + configured integrations) and publishes an
 # enrollment token to the share.
-# On a slow host Kibana can drop a request and still finish the work, so each step that creates something is
+# Kibana can drop a request part-way (a restart, a slow host), so each step that creates something is
 # retried, treats "already exists" (409) as done, and the result is read back afterwards.
 - name: Fleet | reconcile
   module_defaults:
@@ -15,7 +15,7 @@
         kbn-xsrf: olympus
       body_format: json
       return_content: true
-      timeout: 600   # installing integration packages takes minutes on a slow host
+      timeout: 1800   # installing integration packages takes minutes on a slow host
   block:
     - name: Fleet | ensure Fleet is set up
       ansible.builtin.uri:

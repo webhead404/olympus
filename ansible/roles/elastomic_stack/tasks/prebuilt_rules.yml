@@ -13,7 +13,7 @@
         kbn-xsrf: olympus
       body_format: json
       return_content: true
-      timeout: 900
+      timeout: 1800
   block:
     - name: Prebuilt rules | set up the detection engine
       ansible.builtin.uri:
